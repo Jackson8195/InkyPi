@@ -89,6 +89,23 @@
             });
         }
 
+        async function handleBatteryFullCharge() {
+            if (!confirm('Mark the battery as fully charged? This resets the runtime-since-charge counters.')) return;
+            try {
+                const response = await fetch("{{ url_for('settings.battery_full_charge') }}", { method: 'POST' });
+                const result = await response.json();
+                if (response.ok) {
+                    showResponseModal('success', `Success! ${result.message}`);
+                    const el = document.getElementById('battery-uptime');
+                    if (el) el.textContent = '0d 0h 0m 0s';
+                } else {
+                    showResponseModal('failure', `Error!  ${result.error}`);
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                showResponseModal('failure', 'An error occurred while marking the battery as charged.');
+            }
+        }
 
         function updateSliderValue(slider) {
             const valueDisplay = document.getElementById(`${slider.id}-value`);
@@ -192,6 +209,12 @@
                             <input type="checkbox" id="logSystemStats" name="logSystemStats" {% if device_settings.log_system_stats %}checked{% endif %}>
                         </label>
                     </div>
+                </div>
+
+                <div class="form-group nowrap">
+                    <label class="form-label">Battery:</label>
+                    <span>Since last full charge: <span id="battery-uptime">{{ battery_uptime or 'unknown' }}</span></span>
+                    <button type="button" class="header-button" style="background-color: #43A047; color: #fff;" onclick="handleBatteryFullCharge()">Mark Fully Charged</button>
                 </div>
 
                 <div class="collapsible">

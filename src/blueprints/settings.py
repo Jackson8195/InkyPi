@@ -1,5 +1,6 @@
 from flask import Blueprint, request, jsonify, current_app, render_template, Response
 from utils.time_utils import calculate_seconds
+from utils.uptime_tracker import set_full_charge_now, get_battery_uptime
 from datetime import datetime, timedelta
 import os
 import pytz
@@ -29,7 +30,24 @@ settings_bp = Blueprint("settings", __name__)
 def settings_page():
     device_config = current_app.config['DEVICE_CONFIG']
     timezones = sorted(pytz.all_timezones_set)
-    return render_template('settings.html', device_settings=device_config.get_config(), timezones = timezones)
+    try:
+        battery_uptime = get_battery_uptime()
+    except Exception as e:
+        logger.warning(f"Could not read battery uptime: {e}")
+        battery_uptime = None
+    return render_template('settings.html', device_settings=device_config.get_config(), timezones = timezones,
+                           battery_uptime=battery_uptime)
+
+@settings_bp.route('/battery_full_charge', methods=['POST'])
+def battery_full_charge():
+    """Mark the battery as fully charged (same as set_full_charge.py on the device)."""
+    try:
+        charge_time = set_full_charge_now()
+        logger.info(f"Battery marked as fully charged at {charge_time}")
+        return jsonify({"success": True, "message": "Battery marked as fully charged.", "charge_time": charge_time})
+    except Exception as e:
+        logger.error(f"Error marking battery as full: {e}")
+        return jsonify({"error": f"An error occurred: {str(e)}"}), 500
 
 @settings_bp.route('/save_settings', methods=['POST'])
 def save_settings():
