@@ -5,7 +5,9 @@ Encapsulates complex initialization logic for better testability and maintainabi
 
 import os
 import logging
+import socket
 import subprocess
+import time
 from refresh_task import PlaylistRefresh
 from utils.mount_detection import MountSelector, MCP23017NotAvailable
 from utils.uptime_tracker import append_runtime, get_total_runtime
@@ -186,6 +188,23 @@ class StartupManager:
                     )
                     break
     
+    def wait_for_network(self, timeout=90, host="api.openweathermap.org", port=443):
+        """Wait until DNS works and a TCP connection to `host` succeeds, up to `timeout` s.
+        Returns True if the network came up; on timeout, logs and returns False so the
+        playlist still runs (plugins report their own errors) and the Pi still shuts down."""
+        start = time.monotonic()
+        while time.monotonic() - start < timeout:
+            try:
+                with socket.create_connection((host, port), timeout=3):
+                    waited = time.monotonic() - start
+                    if waited > 0.5:
+                        self.logger.info("Network ready after %.1f s", waited)
+                    return True
+            except OSError:
+                time.sleep(0.5)
+        self.logger.warning("Network not ready after %d s; running startup playlist anyway", timeout)
+        return False
+
     def shutdown_system(self):
         """Gracefully shutdown the system, recording uptime first."""
         self.logger.info("Startup playlist finished; preparing to shut down.")
@@ -247,6 +266,12 @@ class StartupManager:
             # Setup Witty Pi if enabled
             self.setup_wittypi_schedule(playlist)
             
+            # The service no longer waits for network-online.target (so imports and
+            # display setup overlap with Wi-Fi coming up); wait here instead, since
+            # plugins fetch data.
+            self.wait_for_network()
+            self.timer.mark("network_ready")
+
             # Run the playlist
             self.timer.playlist = playlist_name
             try:

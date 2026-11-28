@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 TIMING_FILE = Path(__file__).resolve().parent.parent / "config" / "cycle_timing.csv"
 FIELDS = ["wall_time", "playlist", "service_start", "startup_begin", "mount_detected",
-          "playlist_done", "shutdown_cmd"]
+          "playlist_done", "shutdown_cmd", "network_ready"]
 
 
 def seconds_since_boot():
@@ -53,6 +53,16 @@ class CycleTimer:
                     ", ".join(f"{k}={v}" for k, v in self.marks.items()))
         try:
             is_new = not TIMING_FILE.exists()
+            if not is_new:
+                with open(TIMING_FILE, newline="") as f:
+                    rows = list(csv.DictReader(f))
+                    old_fields = rows[0].keys() if rows else []
+                if list(old_fields) and list(old_fields) != FIELDS:
+                    # A column was added since the file was started: rewrite with the new header.
+                    with open(TIMING_FILE, "w", newline="") as f:
+                        writer = csv.DictWriter(f, fieldnames=FIELDS, extrasaction="ignore")
+                        writer.writeheader()
+                        writer.writerows(rows)
             with open(TIMING_FILE, "a", newline="") as f:
                 writer = csv.DictWriter(f, fieldnames=FIELDS, extrasaction="ignore")
                 if is_new:

@@ -1,7 +1,9 @@
 [Unit]
 Description=InkyPi App
-After=network-online.target
-Wants=network-online.target
+# Deliberately not After=network-online.target: InkyPi's imports and display
+# setup overlap with Wi-Fi coming up, and StartupManager waits for the network
+# itself before running the startup playlist. The web server binds 0.0.0.0, so
+# it doesn't need the network up either.
 
 [Service]
 User=root
@@ -13,7 +15,9 @@ RestartSec=60
 KillSignal=SIGINT
 StandardOutput=journal
 StandardError=journal
-CPUQuota=40%
+# No CPUQuota: on battery wake cycles, finishing at full speed and powering off
+# saves more energy than running throttled (40% of one core made start-up and
+# rendering several times slower on a Pi Zero 2 W).
 MemoryMax=200M
 
 [Install]
