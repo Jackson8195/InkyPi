@@ -50,6 +50,35 @@ Witty Pi log cross-check: alarm at hh:00:00, daemon logs "Schedule next startup"
 
 ## Progress log
 
-| Date | Change | Total awake | Notes |
+Runs A–C were full wake cycles at boot (fetch → render → panel refresh) with the Pi out of the mount,
+using a temporary fixed `startup_playlist` with `shutdown_after_refresh: false`, logged by
+`cycle_timing.csv`. Seconds since kernel start (firmware/bootloader time before that is not included
+and didn't change).
+
+| Milestone | Baseline (est.) | A: services off + rsvg | B: + lazy plugins | C: + no network wait, no CPU quota |
+|---|---|---|---|---|
+| InkyPi service starts | ~31 | 29.1 | 25.6 | **11.3** |
+| Ready to run playlist | ~72 | 47.5 | 35.4 | **19.3** (network ready 26.4) |
+| Render | 32.8 | 3.9 | ~3.7 | **2.9** |
+| E-ink refresh | ~28 | 27.2 | ~27 | 27.0 |
+| **Playlist done** | **~134** | **82.3** | **68.1** | **58.9** |
+| + shutdown (est.) | ~10 | | | ~10 |
+| **Total awake** | **≈ 145** | | | **≈ 69** |
+
+Run A also rebuilt the Witty Pi schedule (~2.5 s) and B/C did not, so ~2.5 s of A→B is not from lazy loading.
+
+| Date | Change | Commit | Effect |
 |---|---|---|---|
-| 2026-11-28 | Baseline | ≈ 145–150 s | see table above |
+| 2026-11-28 | Baseline | — | ≈ 145 s awake per wake |
+| 2026-11-28 | Disable desktop (boot to multi-user), cloud-init, ModemManager, udisks2, bluetooth, apt/man-db/dpkg/e2scrub timers | Pi only — undo steps in `/home/pi/boot-tuning-20261128.txt` | InkyPi ready ~27 s sooner |
+| 2026-11-28 | Weather Scenes renders with `rsvg-convert` instead of headless Chromium | 396b465 | render 32.8 s → ~3 s |
+| 2026-11-28 | Lazy plugin loading | 146bb30 | "Starting InkyPi" → refresh task 9.8 s → 0.3 s |
+| 2026-11-28 | Service starts without waiting for network; CPUQuota=40% removed | bfec038 | service starts at 11 s instead of 26 s |
+| | **Total** | | **playlist done ~134 s → 58.9 s; awake ≈ 145 s → ≈ 69 s (−52%)** |
+
+### What's left
+
+- **E-ink refresh, 27 s** — now ~40% of the cycle; fixed by the Spectra 6 panel.
+- **Wi-Fi, ~26 s after kernel start** — the longest wait before the fetch. Ideas: static IP / skip DHCP,
+  NetworkManager tuning, keeping the AP's details cached.
+- **Shutdown** — not measured yet; the next mounted wake will log `shutdown_cmd`.
