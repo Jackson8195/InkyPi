@@ -162,59 +162,87 @@ def set_full_charge_now():
     return state["battery_full_charge_time"]
 
 WITTY_LOG = Path("/home/pi/wittypi/wittyPi.log")
+WITTY_SCHEDULE = Path("/home/pi/wittypi/schedule.wpi")
 
-# Calibrated from the observed discharge cycle that ran from 2026-02-20
-# through the last battery-backed VIN reading on 2026-03-05 18:00:25 while
-# waking hourly between 07:00 and 22:00. The percentages reflect remaining
-# real-world runtime for that usage pattern, not an ideal Li-ion discharge.
+# Vin (as the Witty Pi reports it at boot) -> % charge left. Median over 11 discharge cycles
+# in wittyPi.log (Jan-Oct 2026) that started full, ran on scheduled wakes and ended near empty;
+# % = share of that cycle's wakes still to come. Refit with scripts/fit_battery_curve.py.
+# The battery keeps going below 3.44 V (the previous single-cycle curve called that 0%).
+# Readings come in ~0.06 V steps and cycles differ by about +/-8% at the same voltage.
 EMPIRICAL_BATTERY_CURVE = [
-    (3.44, 0),
-    (3.50, 5),
-    (3.57, 20),
-    (3.63, 35),
-    (3.69, 47),
-    (3.75, 55),
-    (3.81, 63),
-    (3.87, 69),
-    (3.93, 77),
-    (4.00, 85),
-    (4.06, 91),
-    (4.12, 97),
+    (3.20, 0),
+    (3.26, 1),
+    (3.32, 2),
+    (3.38, 5),
+    (3.44, 8),
+    (3.50, 12),
+    (3.57, 22),
+    (3.63, 37),
+    (3.69, 48),
+    (3.75, 54),
+    (3.81, 59),
+    (3.87, 66),
+    (3.93, 75),
+    (4.00, 82),
+    (4.06, 89),
+    (4.12, 95),
     (4.18, 100),
 ]
 
-def read_witty_status():
-    """Read Witty Pi status from log file.
-    
+VIN_SMOOTHING_READINGS = 3   # average this many recent battery readings
+VIN_USB_THRESHOLD = 4.4      # above this the Witty Pi is on USB/charger power, not the battery
+VIN_RECHARGE_JUMP = 0.15     # a rise this big between readings means the battery was recharged
+
+_VIN_RE = re.compile(r"Current\s+Vin\s*=\s*([\d.]+)", re.IGNORECASE)
+_NEXT_RE = re.compile(r"Schedule\s+next\s+startup\s+at:\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})",
+                      re.IGNORECASE)
+
+
+def read_witty_status(log_path=None, schedule_path=None):
+    """Read Witty Pi status from its log file.
+
     Returns:
         dict: {'vin': float or None, 'next_startup': datetime or None}
+
+    'vin' is the average of the last few battery readings since the last recharge (one is
+    logged per boot; single readings flicker between ~0.06 V steps). USB-powered readings are
+    ignored. 'next_startup' is only given while a schedule exists: the log keeps old
+    "Schedule next startup" lines after a schedule is removed, which showed stale times.
     """
+    log_path = Path(log_path or WITTY_LOG)
+    schedule_path = Path(schedule_path or WITTY_SCHEDULE)
     result = {'vin': None, 'next_startup': None}
-    
+
     try:
-        lines = WITTY_LOG.read_text().strip().splitlines()
-        
-        # Search backwards through log for both values
-        for line in reversed(lines):
-            # Look for voltage if we haven't found it yet
-            if result['vin'] is None:
-                m = re.search(r"Current\s+Vin\s*=\s*([\d.]+)", line, re.IGNORECASE)
-                if m:
-                    result['vin'] = float(m.group(1))
-            
-            # Look for next startup if we haven't found it yet
-            if result['next_startup'] is None:
-                m = re.search(r"Schedule\s+next\s+startup\s+at:\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})", line, re.IGNORECASE)
-                if m:
-                    dt_str = m.group(1)
-                    result['next_startup'] = datetime.strptime(dt_str, "%Y-%m-%d %H:%M:%S")
-            
-            # Stop early if we found both
-            if result['vin'] is not None and result['next_startup'] is not None:
-                break
+        lines = log_path.read_text(errors="replace").strip().splitlines()
     except Exception:
-        pass
-    
+        return result
+
+    want_next = schedule_path.exists()
+    readings = []          # newest first
+    vin_done = False
+    for line in reversed(lines):
+        if not vin_done:
+            m = _VIN_RE.search(line)
+            if m:
+                v = float(m.group(1))
+                if not readings and v > VIN_USB_THRESHOLD:
+                    result['vin'] = v          # on the charger right now: report it as-is
+                    vin_done = True
+                elif v > VIN_USB_THRESHOLD or (readings and readings[-1] - v > VIN_RECHARGE_JUMP):
+                    vin_done = True            # charger / recharge before this: older readings don't count
+                else:
+                    readings.append(v)
+                    vin_done = len(readings) >= VIN_SMOOTHING_READINGS
+        if want_next and result['next_startup'] is None:
+            m = _NEXT_RE.search(line)
+            if m:
+                result['next_startup'] = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S")
+        if vin_done and (result['next_startup'] or not want_next):
+            break
+
+    if result['vin'] is None and readings:
+        result['vin'] = round(sum(readings) / len(readings), 2)
     return result
 
 def vin_to_percent(v, v_empty=3.3, v_full=4.2):
