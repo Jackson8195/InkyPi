@@ -1,4 +1,5 @@
 from plugins.base_plugin.base_plugin import BasePlugin
+from plugins.bird_cam import pil_render
 from utils.uptime_tracker import get_total_runtime, get_battery_uptime, read_witty_status, vin_to_percent
 from PIL import Image
 from io import BytesIO
@@ -230,7 +231,17 @@ class BirdCam(BasePlugin):
         logger.info("BirdCam: rendering HTML image bird=%s has_img=%s theme=%s", latest_bird, bool(img_b64), theme)
 
         if theme == 'pokemon':
-            template_params['bg_image_path'] = os.path.join(self.render_dir, 'pokemontemplate.png')
+            bg_path = os.path.join(self.render_dir, 'pokemontemplate.png')
+            # Pillow draws this layout in well under a second; Chromium takes 15-20 s on a Pi Zero.
+            try:
+                started_at = time.monotonic()
+                image = pil_render.render_pokemon(
+                    dimensions, bg_path, img_bytes if img_b64 else None, latest_bird)
+                logger.info("BirdCam: drew pokemon theme with Pillow in %.2fs", time.monotonic() - started_at)
+                return image
+            except Exception:
+                logger.exception("BirdCam: Pillow render failed; falling back to Chromium")
+            template_params['bg_image_path'] = bg_path
             return self.render_image(dimensions, "pokemon.html", None, template_params)
 
         return self.render_image(dimensions, "bird_cam.html", "bird_cam.css", template_params)
