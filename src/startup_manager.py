@@ -10,6 +10,7 @@ from refresh_task import PlaylistRefresh
 from utils.mount_detection import MountSelector, MCP23017NotAvailable
 from utils.uptime_tracker import append_runtime, get_total_runtime
 from utils.wittypi_schedule import WittyPiScheduleGenerator
+from utils.cycle_timing import CycleTimer
 
 
 class StartupManager:
@@ -29,6 +30,7 @@ class StartupManager:
         self.logger = logger or logging.getLogger(__name__)
         self.bypass_file = os.path.expanduser("~/.inkypi_skip_startup")
         self.schedule_metadata_file = os.path.expanduser("~/.inkypi_schedule_playlist")
+        self.timer = CycleTimer()
     
     def should_skip_startup(self):
         """Check if startup should be skipped via bypass file."""
@@ -196,6 +198,9 @@ class StartupManager:
         except Exception as e:
             self.logger.warning(f"Failed to record uptime: {e}")
         
+        self.timer.mark("shutdown_cmd")
+        self.timer.save()
+
         self.logger.info("Executing shutdown command")
         try:
             subprocess.run(["sudo", "shutdown", "-h", "now"], check=True)
@@ -212,9 +217,11 @@ class StartupManager:
         """
         if self.should_skip_startup():
             return
-        
+
+        self.timer.mark("startup_begin")
         startup_config = self.detect_startup_playlist()
-        
+        self.timer.mark("mount_detected")
+
         if not startup_config:
             self.logger.info("No startup playlist configured")
             WittyPiScheduleGenerator.remove_schedule()
@@ -241,14 +248,18 @@ class StartupManager:
             self.setup_wittypi_schedule(playlist)
             
             # Run the playlist
+            self.timer.playlist = playlist_name
             try:
                 self.run_playlist(playlist, per_plugin_timeout)
             except Exception:
                 self.logger.exception("Startup playlist execution failed")
-            
+            self.timer.mark("playlist_done")
+
             # Shutdown if configured — always reached even if run_playlist fails
             if shutdown_after:
                 self.shutdown_system()
+            else:
+                self.timer.save()
         
         except Exception:
             self.logger.exception("Startup manager execution failed")
