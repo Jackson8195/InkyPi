@@ -164,28 +164,28 @@ def set_full_charge_now():
 WITTY_LOG = Path("/home/pi/wittypi/wittyPi.log")
 WITTY_SCHEDULE = Path("/home/pi/wittypi/schedule.wpi")
 
-# Vin (as the Witty Pi reports it at boot) -> % charge left. Median over 11 discharge cycles
-# in wittyPi.log (Jan-Oct 2026) that started full, ran on scheduled wakes and ended near empty;
-# % = share of that cycle's wakes still to come. Refit with scripts/fit_battery_curve.py.
-# The battery keeps going below 3.44 V (the previous single-cycle curve called that 0%).
-# Readings come in ~0.06 V steps and cycles differ by about +/-8% at the same voltage.
+# Vin (as the Witty Pi reports it at boot) -> % charge left, fitted by
+# scripts/fit_battery_curve.py from the 4 discharge cycles in wittyPi.log (2026) that started
+# full and ran on scheduled wakes until the Witty Pi's low-voltage cutoff (3.3 V) shut the Pi
+# off; % = share of that cycle's wakes still to come. Cycles recharged before the cutoff
+# are left out (their real remaining charge is unknown).
+# Conservative near empty: below 3.70 V it uses the worse quarter of cycles, because the boot
+# reading sits on a low plateau and gives little warning (in cold weather the Pi has died with
+# its last boot reading 3.57 V, which is 18% here and already red on the battery bars).
 EMPIRICAL_BATTERY_CURVE = [
-    (3.20, 0),
-    (3.26, 1),
-    (3.32, 2),
-    (3.38, 5),
-    (3.44, 8),
-    (3.50, 12),
-    (3.57, 22),
-    (3.63, 37),
+    (3.38, 0),
+    (3.44, 5),
+    (3.50, 11),
+    (3.57, 18),
+    (3.63, 32),
     (3.69, 48),
-    (3.75, 54),
-    (3.81, 59),
-    (3.87, 66),
-    (3.93, 75),
-    (4.00, 82),
-    (4.06, 89),
-    (4.12, 95),
+    (3.75, 60),
+    (3.81, 65),
+    (3.87, 70),
+    (3.93, 78),
+    (4.00, 84),
+    (4.06, 92),
+    (4.12, 97),
     (4.18, 100),
 ]
 

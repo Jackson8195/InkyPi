@@ -60,5 +60,6 @@ def test_missing_log(tmp_path):
 def test_curve_end_points_and_tail():
     assert vin_to_percent(3.1) == 0
     assert vin_to_percent(4.2) == 100
-    assert vin_to_percent(3.44) == 8   # the old single-cycle curve called this empty
-    assert 42 <= vin_to_percent(3.66) <= 43  # between 3.63 (37) and 3.69 (48)
+    assert vin_to_percent(3.38) == 0
+    assert vin_to_percent(3.57) <= 20  # has died at this boot reading in cold weather: show red
+    assert 39 <= vin_to_percent(3.66) <= 41  # between 3.63 (32) and 3.69 (48)
