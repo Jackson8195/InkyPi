@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+{# Same design as weather_scenes.html, as one SVG so it can be drawn by rsvg-convert
+   in a second or two instead of starting headless Chromium (~33 s on a Pi Zero 2 W).
+   Positions were measured from the HTML version; dynamic sizes come from `L`. #}
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="480" viewBox="0 0 800 480">
+  <rect width="800" height="480" fill="#fff"/>
+  {% include "scenes/" ~ scene ~ ".html" %}
+
+  <defs>
+    <symbol id="ic-sun" viewBox="0 0 100 100"><g stroke="#111" stroke-width="5" stroke-linecap="round"><line x1="50" y1="7" x2="50" y2="19"/><line x1="50" y1="81" x2="50" y2="93"/><line x1="7" y1="50" x2="19" y2="50"/><line x1="81" y1="50" x2="93" y2="50"/><line x1="19.6" y1="19.6" x2="28" y2="28"/><line x1="72" y1="72" x2="80.4" y2="80.4"/><line x1="19.6" y1="80.4" x2="28" y2="72"/><line x1="72" y1="28" x2="80.4" y2="19.6"/></g><circle cx="50" cy="50" r="19" fill="#F2C200" stroke="#111" stroke-width="5"/></symbol>
+    <symbol id="ic-cloud" viewBox="0 0 100 100"><path d="M26 80 H72 A17 17 0 0 0 74 46 A23 23 0 0 0 30 42 A19 19 0 0 0 26 80 Z" fill="#fff" stroke="#111" stroke-width="5" stroke-linejoin="round"/></symbol>
+    <symbol id="ic-clear-day" viewBox="0 0 100 100"><use href="#ic-sun"/></symbol>
+    <symbol id="ic-pc-day" viewBox="0 0 100 100"><use href="#ic-sun" x="32" y="-6" width="64" height="64"/><use href="#ic-cloud" x="-6" y="10" width="96" height="96"/></symbol>
+    <symbol id="ic-cloudy" viewBox="0 0 100 100"><use href="#ic-cloud" x="20" y="-14" width="80" height="80"/><use href="#ic-cloud" x="-6" y="10" width="96" height="96"/></symbol>
+    <symbol id="ic-rain" viewBox="0 0 100 100"><use href="#ic-cloud" x="-2" y="-14" width="96" height="96"/><g stroke="#1E4FA3" stroke-width="6" stroke-linecap="round"><line x1="34" y1="72" x2="28" y2="90"/><line x1="52" y1="72" x2="46" y2="90"/><line x1="70" y1="72" x2="64" y2="90"/></g></symbol>
+    <symbol id="ic-storm" viewBox="0 0 100 100"><use href="#ic-cloud" x="-2" y="-14" width="96" height="96"/><path d="M54 60 L40 80 H52 L45 98 L68 72 H55 L62 60 Z" fill="#F2C200" stroke="#111" stroke-width="4" stroke-linejoin="round"/></symbol>
+    <symbol id="ic-snow" viewBox="0 0 100 100"><use href="#ic-cloud" x="-2" y="-14" width="96" height="96"/><g fill="#1E4FA3"><circle cx="32" cy="76" r="5"/><circle cx="52" cy="78" r="5"/><circle cx="72" cy="76" r="5"/><circle cx="42" cy="92" r="5"/><circle cx="62" cy="92" r="5"/></g></symbol>
+  </defs>
+
+  <g font-family="Barlow" fill="#111">
+    <!-- Current conditions card -->
+    <rect x="28" y="28" width="290" height="194.3" rx="18" fill="#111"/>
+    <rect x="23.5" y="23.5" width="287" height="191.3" rx="16.5" fill="#fff" stroke="#111" stroke-width="3"/>
+    <text x="41" y="47.7" font-size="13" font-weight="700" letter-spacing="2">{{ L.loc | e }}</text>
+    <text x="41" y="143.8" font-family="Barlow Condensed" font-size="112" font-weight="700" letter-spacing="-3">{{ d.temp }}°</text>
+    <text x="41" y="172.9" font-size="25" font-weight="700">{{ d.cond | e }}</text>
+    <text x="41" y="196.1" font-size="17" font-weight="600">Feels {{ d.feels }}° · <tspan font-weight="700">H {{ d.hi }}°</tspan> L {{ d.lo }}°</text>
+
+    <!-- Update / battery card (right-aligned, sized to its widest line) -->
+    <rect x="{{ L.stamp_x - 3 }}" y="19" width="{{ L.stamp_w + 6 }}" height="{{ L.stamp_h + 6 }}" rx="19" fill="#fff"/>
+    <rect x="{{ L.stamp_x }}" y="22" width="{{ L.stamp_w }}" height="{{ L.stamp_h }}" rx="16" fill="#111"/>
+    <g fill="#fff" text-anchor="end">
+      <text x="762" y="40.8" font-size="12" font-weight="700" letter-spacing="2">UPDATED</text>
+      <text x="762" y="81.6" font-family="Barlow Condensed" font-size="44" font-weight="800" fill="#F2C200">{{ d.time | e }}</text>
+      <text x="762" y="100.6" font-size="14" font-weight="600">{{ d.date | e }}{% if d.next %} · next ~{{ d.next | e }}{% endif %}</text>
+      <rect x="{{ L.stamp_x + 16 }}" y="110" width="{{ L.stamp_w - 32 }}" height="1" fill="#fff"/>
+      <text x="762" y="134.2" font-family="Barlow Condensed" font-size="18" font-weight="700">{{ battery.pct | e }}</text>
+      {% if L.up %}<text x="762" y="152.4" font-size="13" font-weight="600">{{ L.up | e }}</text>{% endif %}
+    </g>
+    <g transform="translate({{ L.batt_x }} 118)">
+      <rect x="1" y="1" width="69" height="16" rx="3" fill="none" stroke="#fff" stroke-width="2"/>
+      <rect x="71" y="5.5" width="4" height="7" rx="1" fill="#fff"/>
+      {% for s in battery.segments %}<rect x="{{ s.x }}" y="4" width="5.2" height="10" rx="1" fill="{{ s.fill }}"/>{% endfor %}
+    </g>
+
+    <!-- Bottom panel: 12-hour chart + 3 days -->
+    <rect x="28" y="314" width="756" height="150" rx="18" fill="#111"/>
+    <rect x="23.5" y="309.5" width="753" height="147" rx="16.5" fill="#fff" stroke="#111" stroke-width="3"/>
+    <rect x="474" y="311" width="3" height="144" fill="#111"/>
+    <rect x="576.3" y="311" width="2" height="144" fill="#111"/>
+    <rect x="675.7" y="311" width="2" height="144" fill="#111"/>
+    <text x="35" y="328.8" font-size="12" font-weight="700" letter-spacing="2">NEXT 12 HOURS · <tspan fill="#1E4FA3">RAIN %</tspan></text>
+    <g transform="translate(35 331)">
+      {% for b in chart.bars %}<rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" fill="#1E4FA3"/>{% endfor %}
+      <path d="{{ chart.line }}" fill="none" stroke="#111" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+      {% for m in chart.labels %}
+      <circle cx="{{ m.x }}" cy="{{ m.y }}" r="4.5" fill="#fff" stroke="#111" stroke-width="3"/>
+      <text x="{{ m.x }}" y="{{ m.ty }}" text-anchor="middle" font-family="Barlow Condensed" font-size="17" font-weight="700">{{ m.t | e }}</text>
+      <text x="{{ m.x }}" y="118" text-anchor="middle" font-size="13" font-weight="700">{{ m.h | e }}</text>
+      {% endfor %}
+    </g>
+    {% for f in d.days %}{% set cx = [526.65, 627.0, 726.35][loop.index0] %}
+    <g text-anchor="middle">
+      <text x="{{ cx }}" y="344.1" font-size="15" font-weight="700" letter-spacing="1.5">{{ f.name | e }}</text>
+      <use href="#ic-{{ f.icon }}" x="{{ cx - 26 }}" y="346" width="52" height="52"/>
+      <text x="{{ cx }}" y="420.2" font-family="Barlow Condensed" font-size="24" font-weight="700">{{ f.hi }}° <tspan font-weight="600">{{ f.lo }}°</tspan></text>
+      <text x="{{ cx }}" y="434.3" font-size="12" font-weight="700" fill="#1E4FA3">{{ f.rain | e }}</text>
+    </g>
+    {% endfor %}
+  </g>
+</svg>

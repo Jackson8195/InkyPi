@@ -9,12 +9,18 @@ regular dot patterns, so nothing gets dithered on the panel.
 """
 import logging
 import math
+import os
+import shutil
+import subprocess
+import tempfile
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+from functools import lru_cache
 from pathlib import Path
 
 import pytz
 import requests
+from PIL import Image, ImageFont
 
 from plugins.weather.weather import Weather, OPEN_METEO_UNIT_PARAMS, WEATHER_URL
 from utils.uptime_tracker import load_state, read_witty_status, vin_to_percent
@@ -39,6 +45,9 @@ DAY_ICON = {
     "clear": "clear-day", "partly": "pc-day", "cloudy": "cloudy", "fog": "cloudy",
     "rain": "rain", "storm": "storm", "snow": "snow",
 }
+
+FONT_DIR = Path(__file__).resolve().parent / "fonts"
+RSVG_TIMEOUT_S = 60
 
 FONT_FILES = [
     ("Barlow", 500, "Barlow-Medium.ttf"),
@@ -146,6 +155,45 @@ def short_duration(seconds):
     if h:
         return f"{h}h {m}m"
     return f"{m}m"
+
+
+@lru_cache(maxsize=None)
+def _font(file_name, size):
+    return ImageFont.truetype(str(FONT_DIR / file_name), size)
+
+
+def text_width(text, file_name, size, letter_spacing=0.0):
+    return _font(file_name, size).getlength(text) + letter_spacing * len(text)
+
+
+def svg_layout(d, battery):
+    """Sizes the SVG can't work out itself: the location line's ellipsis and the
+    update card's width (in the HTML version the card sizes itself to its widest line)."""
+    loc = (d["title"] or "").upper()
+    if text_width(loc, "Barlow-Bold.ttf", 13, 2) > 252:
+        while loc and text_width(loc + "…", "Barlow-Bold.ttf", 13, 2) > 252:
+            loc = loc[:-1]
+        loc = loc.rstrip() + "…"
+
+    up_parts = []
+    if battery.get("uptime"):
+        up_parts.append(f"Uptime {battery['uptime']}")
+    if battery.get("since_charge"):
+        up_parts.append(f"Charged {battery['since_charge']} ago")
+    up = " · ".join(up_parts)
+    date_line = d["date"] + (f" · next ~{d['next']}" if d.get("next") else "")
+
+    pct_w = text_width(battery["pct"], "BarlowCondensed-Bold.ttf", 18)
+    inner = max(text_width("UPDATED", "Barlow-Bold.ttf", 12, 2),
+                text_width(d["time"], "BarlowCondensed-ExtraBold.ttf", 44),
+                text_width(date_line, "Barlow-SemiBold.ttf", 14),
+                text_width(up, "Barlow-SemiBold.ttf", 13) if up else 0,
+                76 + 7 + pct_w)
+    stamp_w = round(inner + 32, 1)
+    return {"loc": loc, "up": up,
+            "stamp_w": stamp_w, "stamp_x": round(778 - stamp_w, 1),
+            "stamp_h": 142.3 if up else 124,
+            "batt_x": round(762 - pct_w - 7 - 76, 1)}
 
 
 def battery_view(percent):
@@ -315,10 +363,55 @@ class WeatherScenes(Weather):
             dimensions = dimensions[::-1]
 
         params = self.template_params(model, title, device_tz, time_format, dimensions)
-        image = self.render_image(dimensions, "weather_scenes.html", None, params)
+        image = self.render_svg(dimensions, params)
+        if image is None:
+            logger.info("Falling back to Chromium rendering")
+            image = self.render_image(dimensions, "weather_scenes.html", None, params)
         if not image:
             raise RuntimeError("Failed to take screenshot, please check logs.")
         return image
+
+    # ── Fast rendering ──────────────────────────────────────────────────────
+
+    def render_svg(self, dimensions, params):
+        """Draw the design with rsvg-convert (~1–2 s on a Pi Zero 2 W, vs ~33 s for
+        headless Chromium). Returns None if rsvg-convert is missing or fails."""
+        exe = shutil.which("rsvg-convert")
+        if not exe:
+            logger.info("rsvg-convert not installed (apt install librsvg2-bin)")
+            return None
+        try:
+            params = dict(params, L=svg_layout(params["d"], params["battery"]))
+            svg = self.env.get_template("weather_scenes.svg").render(params)
+            with tempfile.TemporaryDirectory(prefix="weather_scenes_") as tmp:
+                svg_path, png_path = os.path.join(tmp, "scene.svg"), os.path.join(tmp, "scene.png")
+                with open(svg_path, "w", encoding="utf-8") as f:
+                    f.write(svg)
+                env = dict(os.environ, FONTCONFIG_FILE=self._fontconfig_file())
+                result = subprocess.run(
+                    [exe, "-w", str(dimensions[0]), "-h", str(dimensions[1]), "-b", "white",
+                     "-o", png_path, svg_path],
+                    env=env, capture_output=True, timeout=RSVG_TIMEOUT_S)
+                if result.returncode != 0 or not os.path.exists(png_path):
+                    logger.warning(f"rsvg-convert failed: {result.stderr.decode(errors='replace')[:500]}")
+                    return None
+                with Image.open(png_path) as img:
+                    return img.convert("RGB")
+        except Exception as e:
+            logger.warning(f"SVG rendering failed: {e}")
+            return None
+
+    def _fontconfig_file(self):
+        """A fontconfig file that adds the plugin's Barlow fonts to the system fonts,
+        so rsvg-convert finds them without installing anything system-wide."""
+        cache_dir = Path(tempfile.gettempdir()) / "weather_scenes_fontcache"
+        conf = Path(tempfile.gettempdir()) / "weather_scenes_fonts.conf"
+        body = ('<?xml version="1.0"?>\n<!DOCTYPE fontconfig SYSTEM "fonts.dtd">\n<fontconfig>\n'
+                '  <include ignore_missing="yes">/etc/fonts/fonts.conf</include>\n'
+                f'  <dir>{FONT_DIR}</dir>\n  <cachedir>{cache_dir}</cachedir>\n</fontconfig>\n')
+        if not conf.exists() or conf.read_text() != body:
+            conf.write_text(body)
+        return str(conf)
 
     # ── Data → model ────────────────────────────────────────────────────────
 
