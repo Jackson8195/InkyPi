@@ -10,17 +10,22 @@ regular dot patterns, so nothing gets dithered on the panel.
 import logging
 import math
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 import pytz
 import requests
 
-from plugins.weather.weather import Weather, OPEN_METEO_UNIT_PARAMS
-from utils.uptime_tracker import read_witty_status
+from plugins.weather.weather import Weather, OPEN_METEO_UNIT_PARAMS, WEATHER_URL
+from utils.uptime_tracker import load_state, read_witty_status, vin_to_percent
 
 logger = logging.getLogger(__name__)
 
 DESIGN_W, DESIGN_H = 800, 480
+
+# If the Pi's clock disagrees with the weather server's clock by more than this,
+# show the server's time instead (the Witty Pi RTC can leave the Pi an hour off).
+CLOCK_SKEW_LIMIT = timedelta(minutes=2)
 
 OPEN_METEO_URL = (
     "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={long}"
@@ -130,6 +135,27 @@ def hour_label(dt, time_format):
 
 def pop_label(pop):
     return "dry" if pop < 10 else f"{pop}%"
+
+
+def short_duration(seconds):
+    """'6d 3h', '4h 12m' or '18m' — compact enough for one line on the update card."""
+    seconds = max(0, int(seconds))
+    d, h, m = seconds // 86400, (seconds % 86400) // 3600, (seconds % 3600) // 60
+    if d:
+        return f"{d}d {h}h"
+    if h:
+        return f"{h}h {m}m"
+    return f"{m}m"
+
+
+def battery_view(percent):
+    """10-segment battery bar on the dark update card: red ≤20%, yellow ≤50%, green above."""
+    if percent is None:
+        return {"pct": "—", "segments": [{"x": f1(3 + i * 6.6), "fill": "none"} for i in range(10)]}
+    filled = max(1, min(10, round(percent / 10))) if percent > 0 else 0
+    color = "#C62828" if percent <= 20 else "#F2C200" if percent <= 50 else "#2E7D32"
+    return {"pct": f"{percent}%",
+            "segments": [{"x": f1(3 + i * 6.6), "fill": color if i < filled else "none"} for i in range(10)]}
 
 
 # ── Scene geometry ──────────────────────────────────────────────────────────
@@ -258,6 +284,7 @@ class WeatherScenes(Weather):
         if units not in ("metric", "imperial", "standard"):
             raise RuntimeError("Units are required.")
 
+        self._clock_skew = timedelta(0)
         provider = settings.get("weatherProvider", "OpenWeatherMap")
         device_tz = pytz.timezone(device_config.get_config("timezone", default="America/New_York"))
         time_format = device_config.get_config("time_format", default="12h")
@@ -295,13 +322,33 @@ class WeatherScenes(Weather):
 
     # ── Data → model ────────────────────────────────────────────────────────
 
-    def get_scene_open_meteo(self, lat, long, units):
-        url = OPEN_METEO_URL.format(lat=lat, long=long) + "&" + OPEN_METEO_UNIT_PARAMS[units]
+    def _fetch_json(self, url, what):
+        """GET a weather API and note how far the Pi's clock is from the server's."""
         response = requests.get(url, timeout=30)
         if not 200 <= response.status_code < 300:
-            logger.error(f"Failed to retrieve Open-Meteo data: {response.content}")
-            raise RuntimeError("Failed to retrieve Open-Meteo weather data.")
+            logger.error(f"Failed to retrieve {what}: {response.content}")
+            raise RuntimeError(f"Failed to retrieve {what}.")
+        try:
+            server_now = parsedate_to_datetime(response.headers["Date"])
+            skew = server_now - datetime.now(timezone.utc)
+            if abs(skew) > CLOCK_SKEW_LIMIT:
+                logger.warning(f"System clock is off by {skew} compared with the weather server; "
+                               f"showing the server's time. Check NTP / Witty Pi RTC.")
+                self._clock_skew = skew
+        except Exception as e:
+            logger.debug(f"No usable Date header from {what}: {e}")
         return response.json()
+
+    def _utc_now(self):
+        return datetime.now(timezone.utc) + getattr(self, "_clock_skew", timedelta(0))
+
+    def get_weather_data(self, api_key, units, lat, long):
+        return self._fetch_json(WEATHER_URL.format(lat=lat, long=long, units=units, api_key=api_key),
+                                "OpenWeatherMap data")
+
+    def get_scene_open_meteo(self, lat, long, units):
+        url = OPEN_METEO_URL.format(lat=lat, long=long) + "&" + OPEN_METEO_UNIT_PARAMS[units]
+        return self._fetch_json(url, "Open-Meteo weather data")
 
     def model_from_owm(self, raw, tz, time_format):
         cur = raw["current"]
@@ -333,7 +380,7 @@ class WeatherScenes(Weather):
         is_day = bool(cw.get("is_day", 1))
         category, label = wmo_condition(cw.get("weathercode", 0), is_day)
         # Open-Meteo times are local to the location (timezone=auto) and have no offset.
-        now_local = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(seconds=raw.get("utc_offset_seconds", 0))
+        now_local = self._utc_now().replace(tzinfo=None) + timedelta(seconds=raw.get("utc_offset_seconds", 0))
         this_hour = now_local.replace(minute=0, second=0, microsecond=0)
         hourly = raw["hourly"]
         times = [datetime.fromisoformat(t) for t in hourly["time"]]
@@ -361,14 +408,33 @@ class WeatherScenes(Weather):
     # ── Model → template ────────────────────────────────────────────────────
 
     def template_params(self, model, title, device_tz, time_format, dimensions):
-        now = datetime.now(device_tz)
-        next_update = None
+        skew = getattr(self, "_clock_skew", timedelta(0))
+        now = self._utc_now().astimezone(device_tz)
+        system_now_local = datetime.now(device_tz).replace(tzinfo=None)
+
+        next_update, vin = None, None
         try:
-            next_boot = read_witty_status().get("next_startup")
-            if next_boot and next_boot > now.replace(tzinfo=None):
-                next_update = clock(next_boot, time_format)
+            witty = read_witty_status()
+            vin = witty.get("vin")
+            next_boot = witty.get("next_startup")  # Pi wall-clock time, so shift it by the same skew
+            if next_boot and next_boot > system_now_local:
+                next_update = clock(next_boot + skew, time_format)
         except Exception as e:
-            logger.warning(f"Could not read Witty Pi schedule: {e}")
+            logger.warning(f"Could not read Witty Pi status: {e}")
+
+        uptime, since_charge = None, None
+        try:
+            state = load_state()
+            uptime = short_duration(state.get("total_runtime_seconds", 0))
+            charged = state.get("battery_full_charge_time")
+            if charged:
+                charged_at = datetime.fromisoformat(charged)
+                if charged_at.tzinfo is None:
+                    charged_at = charged_at.replace(tzinfo=timezone.utc)
+                # Both times come from the Pi's clock, so compare without the skew correction.
+                since_charge = short_duration((datetime.now(timezone.utc) - charged_at).total_seconds())
+        except Exception as e:
+            logger.warning(f"Could not read uptime state: {e}")
 
         labels = list(model["hour_labels"])
         if labels:
@@ -387,6 +453,8 @@ class WeatherScenes(Weather):
                 "next": next_update,
                 "days": model["days"],
             },
+            "battery": dict(battery_view(vin_to_percent(vin) if vin else None),
+                            uptime=uptime, since_charge=since_charge),
             "chart": hourly_chart(model["hour_temps"], model["hour_pops"], labels),
             "fonts": [{"family": fam, "weight": w, "url": (font_dir / f).as_uri()} for fam, w, f in FONT_FILES],
             "scale": min(dimensions[0] / DESIGN_W, dimensions[1] / DESIGN_H),

@@ -20,6 +20,10 @@ html, body { margin: 0; padding: 0; background: #fff; overflow: hidden; }
 .stamp .k { font-size: 12px; font-weight: 700; letter-spacing: 2px; }
 .stamp .t { font-size: 44px; font-weight: 800; color: #F2C200; }
 .stamp .s { font-size: 14px; font-weight: 600; margin-top: 2px; }
+.batt { align-self: stretch; margin-top: 8px; padding-top: 7px; border-top: 1px solid #fff; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.batt .row { display: flex; align-items: center; gap: 7px; }
+.batt .pct { font-size: 18px; font-weight: 700; line-height: 1; }
+.batt .up { font-size: 13px; font-weight: 600; line-height: 1.1; }
 .panel { left: 22px; right: 22px; bottom: 22px; height: 150px; display: flex; overflow: hidden; }
 .hours { width: 452px; border-right: 3px solid #111; display: flex; flex-direction: column; padding: 6px 4px 0 10px; box-sizing: border-box; }
 .hours .k { font-size: 12px; font-weight: 700; letter-spacing: 2px; }
@@ -57,6 +61,19 @@ html, body { margin: 0; padding: 0; background: #fff; overflow: hidden; }
     <span class="k">UPDATED</span>
     <span class="t cond">{{ d.time }}</span>
     <span class="s">{{ d.date }}{% if d.next %} · next ~{{ d.next }}{% endif %}</span>
+    <div class="batt">
+      <div class="row">
+        <svg width="76" height="18" viewBox="0 0 76 18">
+          <rect x="1" y="1" width="69" height="16" rx="3" fill="none" stroke="#fff" stroke-width="2"/>
+          <rect x="71" y="5.5" width="4" height="7" rx="1" fill="#fff"/>
+          {% for s in battery.segments %}<rect x="{{ s.x }}" y="4" width="5.2" height="10" rx="1" fill="{{ s.fill }}"/>{% endfor %}
+        </svg>
+        <span class="pct cond">{{ battery.pct }}</span>
+      </div>
+      {% if battery.uptime or battery.since_charge %}
+      <span class="up">{% if battery.uptime %}Uptime {{ battery.uptime }}{% endif %}{% if battery.uptime and battery.since_charge %} · {% endif %}{% if battery.since_charge %}Charged {{ battery.since_charge }} ago{% endif %}</span>
+      {% endif %}
+    </div>
   </div>
 
   <div class="plate panel">
