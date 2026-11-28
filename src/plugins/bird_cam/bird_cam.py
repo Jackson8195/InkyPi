@@ -31,10 +31,13 @@ def _resize_image_bytes(img_bytes, max_size, output_format=None, flatten_alpha=F
         flattened = Image.new("RGB", image.size, "white")
         flattened.paste(image, mask=image.getchannel("A"))
         image = flattened
-    elif image.mode == "RGBA" and output_format != "PNG":
-        image = image.convert("RGB")
 
     image_format = output_format or ("PNG" if "A" in image.getbands() else "JPEG")
+    if image.mode == "RGBA" and image_format != "PNG":
+        # JPEG has no alpha: put transparent areas on white (a plain convert turns them black).
+        flattened = Image.new("RGB", image.size, "white")
+        flattened.paste(image, mask=image.getchannel("A"))
+        image = flattened
     mime = "image/png" if image_format == "PNG" else "image/jpeg"
 
     buffer = BytesIO()

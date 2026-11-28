@@ -43,3 +43,22 @@ def test_long_names_are_cut_with_an_ellipsis():
         FakeDraw(), 52, 380, [("Wild ", regular), ("Red-breasted Nuthatch", font)], 704, regular, "#000")
     # Matches Chromium's cut on the Pi: "Wild Red-breasted Nut…"
     assert "".join(drawn) == "Wild Red-breasted Nut…"
+
+
+def test_transparent_png_keeps_its_transparency():
+    from plugins.bird_cam.bird_cam import _resize_image_bytes
+    src = Image.new("RGBA", (400, 400), (0, 0, 0, 0))
+    src.paste((200, 0, 0, 255), (150, 150, 250, 250))
+    buf = BytesIO(); src.save(buf, format="PNG")
+
+    data, mime = _resize_image_bytes(buf.getvalue(), (800, 480))
+    assert mime == "image/png"
+    out = pil_render.render_pokemon((800, 480), BG, data, "Blue Jay")
+    template = pil_render.render_pokemon((800, 480), BG, None, "Blue Jay")
+    # Corner of the 400x400 image (zone centre 608,134 -> image spans 483..733 at 250 px): template shows through.
+    assert out.getpixel((490, 20)) == template.getpixel((490, 20))
+    assert out.getpixel((608, 134)) == (200, 0, 0)
+
+    jpeg, mime = _resize_image_bytes(buf.getvalue(), (800, 480), output_format="JPEG")
+    with Image.open(BytesIO(jpeg)) as im:
+        assert min(im.convert("RGB").getpixel((5, 5))) > 240  # white, not black
