@@ -38,6 +38,16 @@ Weather Scenes plugin, OpenWeatherMap.
 
 Witty Pi log cross-check: alarm at hh:00:00, daemon logs "Schedule next startup" at hh:00:30.
 
+### Detail (warm measurements, Pi Zero 2 W, 416 MB RAM, `ondemand` governor)
+
+- **Chromium alone:** screenshotting a trivial "hi" page with the same flags takes **~21 s**, so ~21 of the
+  32.8 s render is Chromium start-up; the Weather Scenes page adds ~12 s.
+- **InkyPi imports:** ~6.8 s warm. Largest: `refresh_task` tree 2.4 s, `inky` 1.8 s (numpy 1.0 s),
+  `requests` 1.2 s, `flask` 0.9 s, plugin registry 0.7 s.
+- **`load_plugins`:** 5.7 s warm — imports every plugin, though a wake only needs Weather Scenes.
+- At boot these run cold and alongside other services, hence 15 s + 25 s instead of ~7 s + ~6 s.
+- InkyPi waits for `network-online.target` (~26 s after kernel) before starting at all.
+
 ## Progress log
 
 | Date | Change | Total awake | Notes |
