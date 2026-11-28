@@ -16,6 +16,7 @@ Example schedule format:
 """
 
 import os
+import subprocess
 import logging
 from datetime import datetime, timedelta
 from pytz import timezone as pytz_timezone
@@ -23,6 +24,30 @@ from pytz import timezone as pytz_timezone
 logger = logging.getLogger(__name__)
 
 WITTYPI_SCHEDULE_PATH = "/home/pi/wittypi/schedule.wpi"
+WITTYPI_UTILITIES_PATH = "/home/pi/wittypi/utilities.sh"
+
+
+def clear_wittypi_alarms(utilities_path=WITTYPI_UTILITIES_PATH):
+    """Clear the startup and shutdown alarms stored in the Witty Pi (its own RTC registers).
+
+    Skipped (returns True) where Witty Pi software isn't installed, e.g. dev machines.
+    Returns False if clearing was attempted and failed.
+    """
+
+    if not os.path.exists(utilities_path):
+        return True
+    script = f'. "{utilities_path}" >/dev/null 2>&1; clear_startup_time && clear_shutdown_time'
+    try:
+        result = subprocess.run(["sudo", "bash", "-c", script],
+                                capture_output=True, text=True, timeout=15)
+    except Exception as e:
+        logger.error(f"Failed to clear Witty Pi alarms: {e}")
+        return False
+    if result.returncode != 0:
+        logger.error(f"Failed to clear Witty Pi alarms: {result.stderr.strip()}")
+        return False
+    logger.info("Cleared Witty Pi startup/shutdown alarms")
+    return True
 
 
 class WittyPiScheduleGenerator:
@@ -224,7 +249,6 @@ class WittyPiScheduleGenerator:
         Returns:
             bool: True if successful, False otherwise
         """
-        import subprocess
         
         try:
             content = self.generate_schedule_content(current_dt)
@@ -280,13 +304,18 @@ class WittyPiScheduleGenerator:
             return False
     
     @classmethod
-    def remove_schedule(cls, file_path=WITTYPI_SCHEDULE_PATH):
+    def remove_schedule(cls, file_path=WITTYPI_SCHEDULE_PATH, utilities_path=WITTYPI_UTILITIES_PATH):
         """
-        Remove the Witty Pi schedule file.
-        
+        Remove the Witty Pi schedule file and clear the alarms already stored in the Witty Pi.
+
+        Deleting schedule.wpi alone is not enough: runScript.sh has already written the
+        next startup time into the Witty Pi's alarm registers, so the Pi would still power
+        itself on at that time (and, with no mount, stay on).
+
         Args:
             file_path (str): Path to the schedule file
-            
+            utilities_path (str): Path to Witty Pi's utilities.sh
+
         Returns:
             bool: True if successful or file doesn't exist, False on error
         """
@@ -294,10 +323,10 @@ class WittyPiScheduleGenerator:
             if os.path.exists(file_path):
                 os.remove(file_path)
                 logger.info(f"Removed Witty Pi schedule file: {file_path}")
-            return True
         except Exception as e:
             logger.error(f"Failed to remove Witty Pi schedule file: {e}")
             return False
+        return clear_wittypi_alarms(utilities_path)
     
     @classmethod
     def generate_for_playlist(cls, wittypi_enabled, wittypi_start_time, wittypi_end_time, wittypi_cycle_minutes, wittypi_timezone):

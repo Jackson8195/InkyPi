@@ -38,7 +38,8 @@ class StartupManager:
         """Check if startup should be skipped via bypass file."""
         if os.path.exists(self.bypass_file):
             self.logger.info("Bypass file '%s' found — skipping startup playlist.", self.bypass_file)
-            remove_schedule_file()
+            WittyPiScheduleGenerator.remove_schedule()
+            self._clear_scheduled_playlist_metadata()
             return True
         return False
     
