@@ -1,0 +1,14 @@
+<svg class="scene" width="800" height="480" viewBox="0 0 800 480">
+  <defs>{% include "scenes/_defs.html" %}</defs>
+  <rect width="800" height="480" fill="#1E4FA3"/>
+  <path d="M0 0 H800 V230 Q600 270 400 230 T0 230 Z" fill="url(#slate)"/>
+  {% for s in g.streaks %}<line x1="{{ s.x1 }}" y1="{{ s.y1 }}" x2="{{ s.x2 }}" y2="{{ s.y2 }}" stroke="{{ s.c }}" stroke-width="{{ s.w }}" stroke-linecap="round"/>{% endfor %}
+  <use href="#cl" x="520" y="-60" width="320" height="192" fill="url(#shade2)" stroke="#111" stroke-width="3"/>
+  <use href="#cl" x="230" y="-40" width="300" height="180" fill="url(#shade2)" stroke="#111" stroke-width="3"/>
+  <use href="#cl" x="330" y="10" width="380" height="228" fill="#fff" stroke="#111" stroke-width="4"/>
+  <use href="#cl" x="620" y="80" width="200" height="120" fill="#fff" stroke="#111" stroke-width="4"/>
+  <g fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round">
+    <path d="M40 290 q8 -12 16 0"/><path d="M120 300 q8 -12 16 0"/><path d="M210 286 q8 -12 16 0"/>
+    <ellipse cx="88" cy="296" rx="26" ry="5"/><ellipse cx="250" cy="300" rx="34" ry="6"/>
+  </g>
+</svg>

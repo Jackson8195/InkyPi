@@ -1,0 +1,14 @@
+<svg class="scene" width="800" height="480" viewBox="0 0 800 480">
+  <defs>{% include "scenes/_defs.html" %}</defs>
+  <rect width="800" height="480" fill="#111"/>
+  <path d="M0 150 Q200 120 400 150 T800 150 V480 H0 Z" fill="url(#dusk-sparse)"/>
+  <path d="M0 250 Q200 225 400 250 T800 250 V480 H0 Z" fill="url(#dusk-dense)"/>
+  {% for d in g.dots %}<circle cx="{{ d.x }}" cy="{{ d.y }}" r="{{ d.r }}" fill="#fff"/>{% endfor %}
+  {% for s in g.sparkles %}<path d="{{ s }}" fill="#fff"/>{% endfor %}
+  <circle cx="486" cy="132" r="128" fill="none" stroke="#F2C200" stroke-width="3" stroke-dasharray="3 9" stroke-linecap="round"/>
+  <circle cx="486" cy="132" r="166" fill="none" stroke="#F2C200" stroke-width="2.5" stroke-dasharray="1 14" stroke-linecap="round"/>
+  <g transform="translate(382 18) scale(2.2)"><path d="M58 12 A38 38 0 1 0 88 64 A31 31 0 0 1 58 12 Z" fill="#F2C200" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></g>
+  <path d="M0 252 C100 216 200 226 300 268 C350 290 400 286 450 308 L450 480 L0 480 Z" fill="#111" stroke="#1E4FA3" stroke-width="3"/>
+  <path d="M220 262 L238 246 L256 262 V280 H220 Z" fill="#111" stroke="#1E4FA3" stroke-width="2.5" stroke-linejoin="round"/>
+  <rect x="232" y="266" width="10" height="9" fill="#F2C200"/>
+</svg>

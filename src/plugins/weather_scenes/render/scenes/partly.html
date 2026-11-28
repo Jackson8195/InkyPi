@@ -1,0 +1,13 @@
+<svg class="scene" width="800" height="480" viewBox="0 0 800 480">
+  <defs>{% include "scenes/_defs.html" %}</defs>
+  <rect width="800" height="480" fill="url(#sky2)"/>
+  <path d="M0 250 Q200 205 400 250 T800 250 V480 H0 Z" fill="url(#sky)"/>
+  {% for r in g.rays %}<polygon points="{{ r }}" fill="#fff"/>{% endfor %}
+  <circle cx="455" cy="118" r="118" fill="url(#glare)"/>
+  <circle cx="455" cy="118" r="88" fill="#fff"/>
+  <circle cx="455" cy="118" r="62" fill="#F2C200" stroke="#111" stroke-width="4"/>
+  <use href="#cl" x="560" y="70" width="230" height="138" fill="url(#shade)" stroke="#111" stroke-width="3"/>
+  <use href="#cl" x="330" y="40" width="340" height="204" fill="#fff" stroke="#111" stroke-width="4"/>
+  <use href="#cl" x="250" y="40" width="130" height="78" fill="url(#shade)" stroke="#111" stroke-width="3"/>
+  {% set lit = true %}{% include "scenes/_hills.html" %}
+</svg>

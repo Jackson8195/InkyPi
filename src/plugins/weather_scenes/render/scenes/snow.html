@@ -1,0 +1,22 @@
+<svg class="scene" width="800" height="480" viewBox="0 0 800 480">
+  <defs>{% include "scenes/_defs.html" %}</defs>
+  <rect width="800" height="480" fill="url(#sky2)"/>
+  <path d="M0 0 H800 V170 Q600 200 400 170 T0 170 Z" fill="url(#sky3)"/>
+  <use href="#cl" x="300" y="-50" width="300" height="180" fill="url(#shade)" stroke="#111" stroke-width="3"/>
+  <use href="#cl" x="520" y="-20" width="260" height="156" fill="#fff" stroke="#111" stroke-width="4"/>
+  {% for f in g.flakes %}
+  <use href="#flake" x="{{ f.x }}" y="{{ f.y }}" width="{{ f.s }}" height="{{ f.s }}" stroke="#1E4FA3" stroke-width="7"/>
+  <use href="#flake" x="{{ f.x }}" y="{{ f.y }}" width="{{ f.s }}" height="{{ f.s }}" stroke="#fff" stroke-width="3.5"/>
+  {% endfor %}
+  {% for d in g.dots %}<circle cx="{{ d.x }}" cy="{{ d.y }}" r="{{ d.r }}" fill="#fff" stroke="#1E4FA3" stroke-width="1.5"/>{% endfor %}
+  <g stroke="#111" stroke-width="3" stroke-linejoin="round">
+    <polygon points="352,214 326,262 338,262 318,300 386,300 366,262 378,262" fill="#2E7D32"/>
+    <polygon points="404,232 384,270 394,270 378,304 430,304 414,270 424,270" fill="#2E7D32"/>
+  </g>
+  <g fill="#fff" stroke="#111" stroke-width="2.5" stroke-linejoin="round">
+    <path d="M352 214 L340 236 Q352 230 364 236 Z"/>
+    <path d="M404 232 L395 250 Q404 245 413 250 Z"/>
+  </g>
+  <path d="M0 246 C110 214 220 230 300 276 C350 300 410 296 460 312 L460 480 L0 480 Z" fill="#fff" stroke="#111" stroke-width="3"/>
+  <path d="M30 276 C110 262 180 270 240 292" fill="none" stroke="#1E4FA3" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 7"/>
+</svg>

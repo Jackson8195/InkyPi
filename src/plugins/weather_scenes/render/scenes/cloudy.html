@@ -1,0 +1,19 @@
+{# Overcast (and fog): pale sky, no sun, a full cloud deck, dull un-lit hills. #}
+<svg class="scene" width="800" height="480" viewBox="0 0 800 480">
+  <defs>{% include "scenes/_defs.html" %}</defs>
+  <rect width="800" height="480" fill="url(#pale)"/>
+  <use href="#cl" x="520" y="-50" width="320" height="192" fill="url(#shade2)" stroke="#111" stroke-width="3"/>
+  <use href="#cl" x="230" y="-40" width="300" height="180" fill="url(#shade2)" stroke="#111" stroke-width="3"/>
+  <use href="#cl" x="300" y="20" width="380" height="228" fill="#fff" stroke="#111" stroke-width="4"/>
+  <use href="#cl" x="600" y="70" width="210" height="126" fill="url(#shade)" stroke="#111" stroke-width="3"/>
+  <use href="#cl" x="250" y="110" width="170" height="102" fill="#fff" stroke="#111" stroke-width="3"/>
+  {% set lit = false %}{% include "scenes/_hills.html" %}
+  {% if fog %}
+  <g stroke="#fff" stroke-linecap="round">
+    <line x1="-20" y1="236" x2="520" y2="236" stroke-width="9"/>
+    <line x1="300" y1="252" x2="840" y2="252" stroke-width="9"/>
+    <line x1="-20" y1="270" x2="440" y2="270" stroke-width="9"/>
+    <line x1="380" y1="290" x2="840" y2="290" stroke-width="9"/>
+  </g>
+  {% endif %}
+</svg>

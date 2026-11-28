@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+{% for f in fonts %}
+@font-face { font-family: "{{ f.family }}"; font-weight: {{ f.weight }}; src: url("{{ f.url }}") format("truetype"); }
+{% endfor %}
+html, body { margin: 0; padding: 0; background: #fff; overflow: hidden; }
+.root { position: relative; width: 800px; height: 480px; overflow: hidden; transform-origin: 0 0; color: #111; font-family: "Barlow", sans-serif; }
+.scene { position: absolute; left: 0; top: 0; }
+.cond { font-family: "Barlow Condensed", sans-serif; }
+.plate { position: absolute; background: #fff; border: 3px solid #111; border-radius: 18px; box-shadow: 6px 6px 0 #111; box-sizing: border-box; }
+.now { left: 22px; top: 22px; width: 290px; padding: 10px 16px 12px; }
+.now .loc { font-size: 13px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.now .temp { font-weight: 700; font-size: 112px; line-height: 0.88; letter-spacing: -3px; }
+.now .label { font-size: 25px; font-weight: 700; line-height: 1.15; }
+.now .sub { font-size: 17px; font-weight: 600; }
+.stamp { position: absolute; right: 22px; top: 22px; background: #111; color: #fff; border-radius: 16px; box-shadow: 0 0 0 3px #fff; padding: 8px 16px 10px; display: flex; flex-direction: column; align-items: flex-end; line-height: 1; }
+.stamp .k { font-size: 12px; font-weight: 700; letter-spacing: 2px; }
+.stamp .t { font-size: 44px; font-weight: 800; color: #F2C200; }
+.stamp .s { font-size: 14px; font-weight: 600; margin-top: 2px; }
+.panel { left: 22px; right: 22px; bottom: 22px; height: 150px; display: flex; overflow: hidden; }
+.hours { width: 452px; border-right: 3px solid #111; display: flex; flex-direction: column; padding: 6px 4px 0 10px; box-sizing: border-box; }
+.hours .k { font-size: 12px; font-weight: 700; letter-spacing: 2px; }
+.days { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.day { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.05; border-left: 2px solid #111; }
+.day:first-child { border-left: 0; }
+.day .n { font-size: 15px; font-weight: 700; letter-spacing: 1.5px; }
+.day .hl { font-size: 24px; font-weight: 700; }
+.day .p { font-size: 12px; font-weight: 700; color: #1E4FA3; }
+</style>
+</head>
+<body>
+<div class="root" style="transform: scale({{ scale }})">
+  {% include "scenes/" ~ scene ~ ".html" %}
+
+  <svg width="0" height="0" style="position: absolute" aria-hidden="true"><defs>
+    <symbol id="ic-sun" viewBox="0 0 100 100"><g stroke="#111" stroke-width="5" stroke-linecap="round"><line x1="50" y1="7" x2="50" y2="19"/><line x1="50" y1="81" x2="50" y2="93"/><line x1="7" y1="50" x2="19" y2="50"/><line x1="81" y1="50" x2="93" y2="50"/><line x1="19.6" y1="19.6" x2="28" y2="28"/><line x1="72" y1="72" x2="80.4" y2="80.4"/><line x1="19.6" y1="80.4" x2="28" y2="72"/><line x1="72" y1="28" x2="80.4" y2="19.6"/></g><circle cx="50" cy="50" r="19" fill="#F2C200" stroke="#111" stroke-width="5"/></symbol>
+    <symbol id="ic-cloud" viewBox="0 0 100 100"><path d="M26 80 H72 A17 17 0 0 0 74 46 A23 23 0 0 0 30 42 A19 19 0 0 0 26 80 Z" fill="#fff" stroke="#111" stroke-width="5" stroke-linejoin="round"/></symbol>
+    <symbol id="ic-clear-day" viewBox="0 0 100 100"><use href="#ic-sun"/></symbol>
+    <symbol id="ic-pc-day" viewBox="0 0 100 100"><use href="#ic-sun" x="32" y="-6" width="64" height="64"/><use href="#ic-cloud" x="-6" y="10" width="96" height="96"/></symbol>
+    <symbol id="ic-cloudy" viewBox="0 0 100 100"><use href="#ic-cloud" x="20" y="-14" width="80" height="80"/><use href="#ic-cloud" x="-6" y="10" width="96" height="96"/></symbol>
+    <symbol id="ic-rain" viewBox="0 0 100 100"><use href="#ic-cloud" x="-2" y="-14" width="96" height="96"/><g stroke="#1E4FA3" stroke-width="6" stroke-linecap="round"><line x1="34" y1="72" x2="28" y2="90"/><line x1="52" y1="72" x2="46" y2="90"/><line x1="70" y1="72" x2="64" y2="90"/></g></symbol>
+    <symbol id="ic-storm" viewBox="0 0 100 100"><use href="#ic-cloud" x="-2" y="-14" width="96" height="96"/><path d="M54 60 L40 80 H52 L45 98 L68 72 H55 L62 60 Z" fill="#F2C200" stroke="#111" stroke-width="4" stroke-linejoin="round"/></symbol>
+    <symbol id="ic-snow" viewBox="0 0 100 100"><use href="#ic-cloud" x="-2" y="-14" width="96" height="96"/><g fill="#1E4FA3"><circle cx="32" cy="76" r="5"/><circle cx="52" cy="78" r="5"/><circle cx="72" cy="76" r="5"/><circle cx="42" cy="92" r="5"/><circle cx="62" cy="92" r="5"/></g></symbol>
+  </defs></svg>
+
+  <div class="plate now">
+    <div class="loc">{{ d.title }}</div>
+    <div class="temp cond">{{ d.temp }}°</div>
+    <div class="label">{{ d.cond }}</div>
+    <div class="sub">Feels {{ d.feels }}° · <b>H {{ d.hi }}°</b> L {{ d.lo }}°</div>
+  </div>
+
+  <div class="stamp">
+    <span class="k">UPDATED</span>
+    <span class="t cond">{{ d.time }}</span>
+    <span class="s">{{ d.date }}{% if d.next %} · next ~{{ d.next }}{% endif %}</span>
+  </div>
+
+  <div class="plate panel">
+    <div class="hours">
+      <span class="k">NEXT 12 HOURS · <span style="color: #1E4FA3">RAIN %</span></span>
+      <svg width="436" height="122" viewBox="0 0 436 122">
+        {% for b in chart.bars %}<rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" fill="#1E4FA3"/>{% endfor %}
+        <path d="{{ chart.line }}" fill="none" stroke="#111" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+        {% for m in chart.labels %}
+        <circle cx="{{ m.x }}" cy="{{ m.y }}" r="4.5" fill="#fff" stroke="#111" stroke-width="3"/>
+        <text x="{{ m.x }}" y="{{ m.ty }}" text-anchor="middle" font-size="17" font-weight="700" font-family="Barlow Condensed, sans-serif" fill="#111">{{ m.t }}</text>
+        <text x="{{ m.x }}" y="118" text-anchor="middle" font-size="13" font-weight="700" font-family="Barlow, sans-serif" fill="#111">{{ m.h }}</text>
+        {% endfor %}
+      </svg>
+    </div>
+    <div class="days">
+      {% for f in d.days %}
+      <div class="day">
+        <span class="n">{{ f.name }}</span>
+        <svg width="52" height="52" viewBox="0 0 100 100"><use href="#ic-{{ f.icon }}"/></svg>
+        <span class="hl cond">{{ f.hi }}° <span style="font-weight: 500">{{ f.lo }}°</span></span>
+        <span class="p">{{ f.rain }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+</body>
+</html>
