@@ -134,6 +134,39 @@ def apply(device_config, data):
     return changes, problems, changed_playlists
 
 
+# Only these values are copied into the public snapshot that the Inky Remote page shows.
+# Anything else (calendar URLs, locations, hosts) stays off GitHub.
+SNAPSHOT_DEVICE_KEYS = ("orientation", "timezone", "image_settings")
+SNAPSHOT_PLUGIN_KEYS = {
+    "bird_cam": ("theme", "visitor_mode", "ai_enhance", "ai_style", "ai_model", "ai_quality",
+                 "ai_prompt_suffix"),
+}
+
+
+def snapshot(config):
+    """Public-safe summary of a device.json dict for the Inky Remote page."""
+    playlists, plugins = [], []
+    for pl in (config.get("playlist_config") or {}).get("playlists", []):
+        playlists.append({k: pl.get(k) for k in ["name", *sorted(PLAYLIST_FIELDS)]})
+        for inst in pl.get("plugins", []):
+            keys = SNAPSHOT_PLUGIN_KEYS.get(inst.get("plugin_id"), ())
+            settings = inst.get("plugin_settings") or {}
+            plugins.append({
+                "playlist": pl.get("name"), "plugin_id": inst.get("plugin_id"),
+                "instance": inst.get("name"),
+                "settings": {k: settings.get(k) for k in keys},
+            })
+    mounts = (config.get("mount_startup_playlists") or {}).get("state_to_playlist") or {}
+    return {
+        "taken_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "device": {k: config.get(k) for k in SNAPSHOT_DEVICE_KEYS},
+        "mounted_playlists": sorted({v.get("playlist_name") if isinstance(v, dict) else v
+                                     for v in mounts.values()} - {None}),
+        "playlists": playlists,
+        "plugins": plugins,
+    }
+
+
 def check_and_apply(device_config, url=None, state_file=STATE_FILE):
     """Fetch the queued file and apply it if it differs from the last one applied.
 
@@ -186,3 +219,13 @@ def check_and_apply(device_config, url=None, state_file=STATE_FILE):
     except OSError as e:
         logger.warning("Remote settings: could not save state: %s", e)
     return changed_playlists
+
+
+if __name__ == "__main__":
+    # On the Pi: sudo python3 src/utils/remote_settings.py snapshot > remote/inky_snapshot.json
+    import sys
+    if sys.argv[1:] != ["snapshot"]:
+        sys.exit("usage: remote_settings.py snapshot [< device.json]")
+    path = os.path.join(os.path.dirname(__file__), "..", "config", "device.json")
+    with (sys.stdin if not sys.stdin.isatty() else open(path, encoding="utf-8")) as f:
+        print(json.dumps(snapshot(json.load(f)), indent=2))

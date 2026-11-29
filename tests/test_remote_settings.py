@@ -80,3 +80,26 @@ def test_fetch_failure_bad_json_and_missing_file_change_nothing(tmp_path):
     assert _run(cfg, "{not json", state) == set()
     assert _run(cfg, None, state) == set()
     assert cfg.writes == 0 and not state.exists()
+
+
+def test_snapshot_keeps_only_whitelisted_values():
+    config = {
+        "orientation": "horizontal", "timezone": "America/New_York", "latitude": 40.1,
+        "image_settings": {"contrast": 1.0},
+        "mount_startup_playlists": {"state_to_playlist": {"011": "Bird Feeder"}},
+        "playlist_config": {"playlists": [{
+            "name": "Bird Feeder", "wittypi_cycle_minutes": 60, "secret_field": "x",
+            "plugins": [
+                {"plugin_id": "bird_cam", "name": "Bird Cam",
+                 "plugin_settings": {"ai_model": "flux-2-pro", "host": "192.168.1.5"}},
+                {"plugin_id": "calendar", "name": "Cal",
+                 "plugin_settings": {"calendarURLs[]": ["https://private.ics"]}},
+            ]}]},
+    }
+    snap = remote_settings.snapshot(config)
+    text = json.dumps(snap)
+    assert "private.ics" not in text and "192.168" not in text and "latitude" not in text
+    assert "secret_field" not in text
+    assert snap["mounted_playlists"] == ["Bird Feeder"]
+    assert snap["plugins"][0]["settings"]["ai_model"] == "flux-2-pro"
+    assert snap["plugins"][1]["settings"] == {}

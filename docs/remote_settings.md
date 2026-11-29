@@ -7,6 +7,24 @@ If the file differs from the last one it applied, it merges the values into `dev
 
 **The repo is public: never put API keys or other secrets in this file.**
 
+## Inky Remote (phone page)
+
+https://jackson8195.github.io/InkyPi/inky-remote/ is a phone-friendly form that edits the queue for you.
+It shows the Inky's settings from `remote/inky_snapshot.json`; tapping **Send** commits the queue file.
+The first time on each phone it asks for a GitHub fine-grained token limited to this repo with
+*Contents: Read and write*. The token is kept only in that browser.
+
+The snapshot only holds a whitelist of values (`SNAPSHOT_*` in `src/utils/remote_settings.py`), so
+private settings such as calendar URLs or locations never reach the public repo. Refresh it while the
+Pi is awake:
+
+```bash
+ssh pi@192.168.18.24 "cd /home/pi/InkyPi && sudo python3 src/utils/remote_settings.py snapshot" > remote/inky_snapshot.json
+git add remote/inky_snapshot.json && git commit -m "Inky snapshot" && git push
+```
+
+## File format
+
 ```json
 {
   "note": "why I changed it (any text; edit this to re-apply the same values)",
