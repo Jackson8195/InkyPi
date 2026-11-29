@@ -1,5 +1,5 @@
 {
-  "taken_at": "2026-11-29T20:46:35+00:00",
+  "taken_at": "2026-11-29T22:53:17+00:00",
   "device": {
     "orientation": "horizontal",
     "timezone": "America/New_York",
@@ -14,6 +14,16 @@
     "BirdCam",
     "Weather"
   ],
+  "mounts": {
+    "010": "Weather",
+    "011": "BirdCam"
+  },
+  "playlist_plugin_counts": {
+    "Default": 0,
+    "Weather": 1,
+    "Calendar": 0,
+    "BirdCam": 1
+  },
   "playlists": [
     {
       "name": "Default",
@@ -76,7 +86,7 @@
         "ai_quality": "low",
         "ai_prompt_suffix": "Add a thick black outline around the bird itself in the mentioned style",
         "filterMode": "exclude",
-        "bird_filter[]": null,
+        "bird_filter[]": [],
         "bird_exclude[]": [
           "House Sparrow",
           "House Finch"
