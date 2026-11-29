@@ -1,5 +1,5 @@
 {
-  "taken_at": "2026-11-29T22:53:17+00:00",
+  "taken_at": "2026-11-29T23:11:27+00:00",
   "device": {
     "orientation": "horizontal",
     "timezone": "America/New_York",
@@ -71,7 +71,12 @@
       "playlist": "Weather",
       "plugin_id": "weather_scenes",
       "instance": "WeatherAutoRun",
-      "settings": {}
+      "settings": {
+        "units": "imperial",
+        "weatherProvider": "OpenWeatherMap",
+        "titleSelection": "custom",
+        "weatherTimeZone": "locationTimeZone"
+      }
     },
     {
       "playlist": "BirdCam",
