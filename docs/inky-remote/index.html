@@ -435,20 +435,35 @@ async function loadBirds() {
 function tabsList() {
   const mounted = (snap && snap.mounted_playlists) || [];
   const list = mounted.map(name => ({ id: "pl:" + name, title: name, kind: "playlist", name }));
+  // Playlists not assigned to a mount never set the wake alarm, so they get no tab.
   list.push({ id: "display", title: "Display", kind: "display" });
-  const others = ((snap && snap.playlists) || []).filter(p => !mounted.includes(p.name));
-  if (others.length) list.push({ id: "other", title: "Other", kind: "other", others });
   return list;
 }
 function tabHasChanges(t) {
-  return unsent().some(r => t.kind === "display" ? r.kind === "device"
-    : t.kind === "playlist" ? (r.name === t.name || r.playlist === t.name)
-    : t.others.some(p => r.name === p.name || r.playlist === p.name));
+  return unsent().some(r => t.kind === "display" ? r.kind === "device" : (r.name === t.name || r.playlist === t.name));
+}
+let confirmWakeOff = null;
+function wakeSwitch(name) {
+  const ref = { kind: "playlist", name, key: "wittypi_enabled" };
+  const on = norm(value(ref)) === true;
+  const input = h("input", { type: "checkbox", role: "switch", "aria-label": "Wake on schedule", onchange: e => {
+    if (e.target.checked) { confirmWakeOff = null; set(ref, true); }
+    else { confirmWakeOff = name; render(); } // ask first; nothing changes yet
+  } });
+  input.checked = on;
+  const rows = [row(ref, "Wake on schedule", h("label", { class: "switch" }, input, h("span")),
+    { hint: on ? null : "Off: the Inky won't wake by itself on this mount" })];
+  if (confirmWakeOff === name) rows.push(h("div", { class: "row stack changed", role: "alert" },
+    h("span", { text: `On the ${name} mount, the Inky will draw once on its next wake, then shut down with no alarm. It stays off until you press its button or take it out of the mount.` }),
+    h("div", { style: "display:flex;gap:20px" },
+      h("button", { class: "link bad", type: "button", text: "Turn off waking", onclick: () => { confirmWakeOff = null; set(ref, false); } }),
+      h("button", { class: "link", type: "button", text: "Keep waking", onclick: () => { confirmWakeOff = null; render(); } }))));
+  return rows;
 }
 function wakeSection(name, foot, title = "Wake schedule") {
   const r = k => ({ kind: "playlist", name, key: k });
   return section(title, [
-    switchRow(r("wittypi_enabled"), "Wake on schedule"),
+    ...wakeSwitch(name),
     numberRow(r("wittypi_cycle_minutes"), "Wake every", 15, 1440, "min"),
     timeRow(r("wittypi_start_time"), "First wake"),
     timeRow(r("wittypi_end_time"), "Last wake"),
@@ -504,8 +519,6 @@ function panelFor(t) {
     const r = (k, sub) => ({ kind: "device", key: k, sub });
     out.push(section("Screen", [segRow(r("orientation"), "Orientation"), textRow(r("timezone"), "Timezone", { placeholder: "America/New_York" })]));
     out.push(section("Image", ["saturation", "contrast", "sharpness", "brightness"].map(k => rangeRow(r(k, "image_settings"), LABELS[k])), "1.0 leaves the image as drawn."));
-  } else {
-    for (const p of t.others) out.push(wakeSection(p.name, null, `${p.name} wake schedule`));
   }
   return out;
 }
