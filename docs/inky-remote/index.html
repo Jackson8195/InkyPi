@@ -186,6 +186,10 @@ const OPT = {
   ai_style: [["colored pencil","Colored pencil"],["colored ink pen","Colored ink pen"],["watercolor","Watercolor"],["vintage pen ink sketch","Vintage pen & ink"],["oil painting","Oil painting"],["acrylic painting","Acrylic"],["graphite sketch","Graphite sketch"]],
   filterMode: [["all","All birds"],["specific","Only these"],["exclude","All except"]],
   orientation: [["horizontal","Horizontal"],["vertical","Vertical"]],
+  units: [["imperial","°F"],["metric","°C"],["standard","Kelvin"]],
+  weatherProvider: [["OpenMeteo","Open-Meteo"],["OpenWeatherMap","OpenWeatherMap"]],
+  titleSelection: [["location","Place name"],["custom","My own"]],
+  weatherTimeZone: [["locationTimeZone","The forecast place's"],["localTimeZone","The Inky's"]],
 };
 const LABELS = {
   theme: "Theme", visitor_mode: "Photo", ai_enhance: "AI styling", ai_model: "Model", ai_quality: "Quality",
@@ -193,6 +197,8 @@ const LABELS = {
   "bird_exclude[]": "Birds to skip", wittypi_enabled: "Wake on schedule", wittypi_cycle_minutes: "Wake every",
   wittypi_start_time: "First wake", wittypi_end_time: "Last wake", orientation: "Orientation", timezone: "Timezone",
   saturation: "Saturation", contrast: "Contrast", sharpness: "Sharpness", brightness: "Brightness",
+  units: "Units", weatherProvider: "Weather source", titleSelection: "Title", customTitle: "Title text",
+  weatherTimeZone: "Times shown in",
 };
 
 let token = null, snap = null, queued = {}, queueSha = null, draft = {}, birds = null, tab = null;
@@ -590,6 +596,25 @@ function birdCamSections(inst) {
     section("AI styling", aiRows),
   ];
 }
+function weatherSections(inst) {
+  const r = k => ({ kind: "plugin", playlist: inst.playlist, instance: inst.instance, key: k });
+  // The plugin treats a missing source as OpenWeatherMap.
+  const owm = (norm(value(r("weatherProvider"))) ?? "OpenWeatherMap") === "OpenWeatherMap";
+  const rows = [
+    segRow(r("units"), "Units"),
+    selectRow(r("weatherProvider"), "Weather source"),
+  ];
+  if (owm) {
+    rows.push(segRow(r("titleSelection"), "Title"));
+    if (norm(value(r("titleSelection"))) === "custom") rows.push(textRow(r("customTitle"), "Title text"));
+    rows.push(selectRow(r("weatherTimeZone"), "Times shown in"));
+  } else {
+    rows.push(textRow(r("customTitle"), "Title", { placeholder: "No title" }));
+  }
+  return [section(inst.instance, rows,
+    (owm ? "OpenWeatherMap needs its API key saved on the Inky. " : "") +
+    "Location isn't here: it would be public on GitHub, so change it on the Inky's own page.")];
+}
 function customSection(inst) {
   const r = k => ({ kind: "plugin", playlist: inst.playlist, instance: inst.instance, key: k });
   const e = (draft.plugins || []).find(e => e.playlist === inst.playlist && e.instance === inst.instance);
@@ -608,7 +633,8 @@ function panelFor(t) {
   const out = [];
   const instances = p => ((snap && snap.plugins) || []).filter(i => i.playlist === p);
   if (t.kind === "playlist") {
-    for (const inst of instances(t.name)) out.push(...(inst.plugin_id === "bird_cam" ? birdCamSections(inst) : [customSection(inst)]));
+    for (const inst of instances(t.name)) out.push(...(inst.plugin_id === "bird_cam" ? birdCamSections(inst)
+      : ["weather", "weather_scenes"].includes(inst.plugin_id) ? weatherSections(inst) : [customSection(inst)]));
     out.push(wakeSection(t.name, "Times are the Inky's local time."));
   } else if (t.kind === "mounts") {
     out.push(...mountsPanel());

@@ -170,6 +170,9 @@ SNAPSHOT_PLUGIN_KEYS = {
     "bird_cam": ("theme", "visitor_mode", "ai_enhance", "ai_style", "ai_model", "ai_quality",
                  "ai_prompt_suffix", "filterMode", "bird_filter[]", "bird_exclude[]",
                  "specific_filename"),
+    # Not latitude/longitude, and not customTitle (often a place name).
+    "weather_scenes": ("units", "weatherProvider", "titleSelection", "weatherTimeZone"),
+    "weather": ("units", "weatherProvider", "titleSelection", "weatherTimeZone"),
 }
 
 
