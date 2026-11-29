@@ -139,7 +139,8 @@ def apply(device_config, data):
 SNAPSHOT_DEVICE_KEYS = ("orientation", "timezone", "image_settings")
 SNAPSHOT_PLUGIN_KEYS = {
     "bird_cam": ("theme", "visitor_mode", "ai_enhance", "ai_style", "ai_model", "ai_quality",
-                 "ai_prompt_suffix"),
+                 "ai_prompt_suffix", "filterMode", "bird_filter[]", "bird_exclude[]",
+                 "specific_filename"),
 }
 
 

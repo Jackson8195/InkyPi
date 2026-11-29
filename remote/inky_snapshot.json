@@ -1,5 +1,5 @@
 {
-  "taken_at": "2026-11-29T20:32:05+00:00",
+  "taken_at": "2026-11-29T20:46:35+00:00",
   "device": {
     "orientation": "horizontal",
     "timezone": "America/New_York",
@@ -74,7 +74,14 @@
         "ai_style": "colored pencil",
         "ai_model": "gpt-image-2",
         "ai_quality": "low",
-        "ai_prompt_suffix": "Add a thick black outline around the bird itself in the mentioned style"
+        "ai_prompt_suffix": "Add a thick black outline around the bird itself in the mentioned style",
+        "filterMode": "exclude",
+        "bird_filter[]": null,
+        "bird_exclude[]": [
+          "House Sparrow",
+          "House Finch"
+        ],
+        "specific_filename": ""
       }
     }
   ]

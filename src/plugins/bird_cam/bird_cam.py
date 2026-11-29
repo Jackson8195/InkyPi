@@ -162,6 +162,9 @@ class BirdCam(BasePlugin):
         bird_filters = settings.get('bird_filter[]', [])
         if isinstance(bird_filters, str):
             bird_filters = [bird_filters] if bird_filters else []
+        if filter_mode == 'all':
+            # The settings form saves both species lists whatever the mode; "any bird" must ignore them.
+            bird_filters = []
 
         bird_excludes = settings.get('bird_exclude[]', [])
         if isinstance(bird_excludes, str):

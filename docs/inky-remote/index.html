@@ -3,208 +3,230 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Inky Remote</title>
 <meta name="robots" content="noindex">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Inky">
+<title>Inky Remote</title>
 <style>
-/* Layout: one narrow column of setting groups, like the e-ink panel's own settings; a send bar pinned to the bottom. */
+/* Layout: a phone settings screen. Tabs per mount, grouped rows (label left, control right), one big Send button. */
 :root {
-  --paper: #eeede8;      /* e-ink panel white */
-  --card: #f8f7f3;
-  --ink: #1d1f22;        /* e-ink black */
-  --muted: #5d6166;
-  --rule: #d3d1c9;
-  --accent: #2b5c8a;     /* Spectra panel blue */
+  --bg: #f2f1ed;          /* e-ink panel white */
+  --surface: #ffffff;
+  --ink: #16181b;         /* e-ink black */
+  --soft: #62676d;
+  --line: #e2e0da;
+  --field: #f2f1ed;
+  --accent: #245c94;      /* Spectra panel blue */
   --accent-ink: #ffffff;
-  --pending: #f2d46b;    /* Spectra panel yellow: a change not yet sent */
-  --pending-ink: #3a2e00;
-  --queued: #d5e3f0;
-  --queued-ink: #1f4466;
-  --bad: #a3302a;
-  --font-body: "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-data: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --accent-soft: #e1ebf5;
+  --change: #f3d250;      /* Spectra panel yellow: changed, not sent */
+  --change-ink: #3b2f00;
+  --bad: #b02b22;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: #17191b; --card: #202326; --ink: #e9e7e1; --muted: #a3a7ab; --rule: #34383c;
-    --accent: #7fb0de; --accent-ink: #0d1b28; --pending: #e0c25a; --pending-ink: #2a2100;
-    --queued: #23384c; --queued-ink: #bcd6ee; --bad: #f08a80; color-scheme: dark;
+    --bg: #101113; --surface: #1c1e21; --ink: #f0eee9; --soft: #a2a7ad; --line: #2e3135; --field: #2a2d31;
+    --accent: #78aee6; --accent-ink: #0b1a29; --accent-soft: #1e3247; --change: #e2c24e; --change-ink: #2b2200;
+    --bad: #f2867c; color-scheme: dark;
   }
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body {
-  background: var(--paper); color: var(--ink); font: 16px/1.5 var(--font-body);
+  background: var(--bg); color: var(--ink); font: 17px/1.4 var(--font);
+  -webkit-text-size-adjust: 100%;
   padding-left: max(16px, env(safe-area-inset-left, 0px));
   padding-right: max(16px, env(safe-area-inset-right, 0px));
   padding-top: env(safe-area-inset-top, 0px);
-  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px));
 }
-main { max-width: 560px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; padding-block: 20px; }
-header { display: grid; gap: 6px; }
-h1 { font-size: 1.6rem; line-height: 1.15; margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
-h2 { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0 0 8px; }
-h3 { font-size: 1rem; margin: 0; }
-p { margin: 0; }
-.lede { color: var(--muted); max-width: 60ch; }
-.status { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-family: var(--font-data); font-size: 0.8rem; color: var(--muted); }
-.pill { font-family: var(--font-data); font-size: 0.72rem; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--rule); white-space: nowrap; }
-.pill.queued { background: var(--queued); color: var(--queued-ink); border-color: transparent; }
-.pill.pending { background: var(--pending); color: var(--pending-ink); border-color: transparent; }
-.pill.bad { color: var(--bad); border-color: var(--bad); }
-section.group, details.group { background: var(--card); border: 1px solid var(--rule); border-radius: 10px; padding: 14px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; }
-.group-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
-.group-head .sub { font-family: var(--font-data); font-size: 0.75rem; color: var(--muted); }
-.field { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding-block: 10px; border-top: 1px solid var(--rule); }
-.field:first-of-type { border-top: 0; }
-.field > label { font-weight: 700; min-width: 0; }
-.field .now { grid-column: 1 / -1; font-family: var(--font-data); font-size: 0.75rem; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
-.field .control { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; min-width: 0; }
-.field .chips { display: flex; gap: 6px; align-items: center; }
+main { max-width: 540px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; padding-block: 18px; }
+h1 { font-size: 28px; line-height: 1.1; margin: 0; letter-spacing: -0.02em; }
+.status { color: var(--soft); font-size: 15px; margin-top: 4px; }
+.status b { color: var(--ink); font-weight: 600; }
+
+/* tabs */
+.tabs { display: flex; gap: 4px; background: var(--line); padding: 3px; border-radius: 10px; overflow-x: auto; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tabs button { flex: 1 0 auto; border: 0; background: transparent; color: var(--ink); font: 600 15px var(--font); padding: 8px 12px; border-radius: 8px; cursor: pointer; white-space: nowrap; position: relative; }
+.tabs button[aria-selected="true"] { background: var(--surface); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.tabs .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--change); margin-left: 6px; vertical-align: middle; }
+
+/* grouped rows */
+.section { display: grid; gap: 6px; }
+.section-title { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--soft); padding-left: 16px; }
+.section-foot { font-size: 13px; color: var(--soft); padding: 0 16px; }
+.card { background: var(--surface); border-radius: 12px; overflow: hidden; }
+.row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; min-height: 50px; border-top: 1px solid var(--line); position: relative; }
+.row:first-child { border-top: 0; }
+.row.stack { flex-direction: column; align-items: stretch; gap: 8px; }
+.row.changed::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 4px; border-radius: 0 3px 3px 0; background: var(--change); }
+.row.queued::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 4px; border-radius: 0 3px 3px 0; background: var(--accent); }
+.label { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.label small { font-size: 13px; color: var(--soft); }
+.control { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
 select, input[type=text], input[type=number], textarea {
-  width: 100%; min-width: 0; font: inherit; color: var(--ink); background: var(--paper);
-  border: 1px solid var(--rule); border-radius: 8px; padding: 9px 10px;
+  font: 17px var(--font); color: var(--ink); background: var(--field); border: 0; border-radius: 8px; padding: 8px 10px; min-width: 0;
 }
-textarea { min-height: 70px; resize: vertical; }
-input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); }
-.range-val { font-family: var(--font-data); font-variant-numeric: tabular-nums; width: 3.2ch; text-align: right; }
-.switch { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; }
-.switch input { width: 22px; height: 22px; accent-color: var(--accent); }
-button { font: inherit; border-radius: 8px; cursor: pointer; }
+select { max-width: 190px; text-overflow: ellipsis; }
+input.short { width: 76px; text-align: center; font-variant-numeric: tabular-nums; }
+textarea { width: 100%; min-height: 76px; resize: vertical; }
+input.wide { width: 100%; }
+input[type=range] { width: 100%; accent-color: var(--accent); }
+.range-wrap { display: flex; align-items: center; gap: 12px; width: 100%; }
+.range-val { font-variant-numeric: tabular-nums; width: 2.6em; text-align: right; color: var(--soft); }
+
+/* iOS-style switch */
+.switch { position: relative; width: 51px; height: 31px; flex: none; }
+.switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; z-index: 1; }
+.switch span { position: absolute; inset: 0; background: var(--line); border-radius: 31px; transition: background .2s; }
+.switch span::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .2s; }
+.switch input:checked + span { background: #34a853; }
+.switch input:checked + span::after { transform: translateX(20px); }
+.switch input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+/* segmented choice */
+.seg { display: flex; background: var(--field); border-radius: 9px; padding: 2px; gap: 2px; width: 100%; }
+.seg button { flex: 1; border: 0; background: transparent; color: var(--ink); font: 500 15px var(--font); padding: 7px 6px; border-radius: 7px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--surface); box-shadow: 0 1px 2px rgba(0,0,0,.15); font-weight: 600; }
+
+/* bird picker */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; background: var(--accent-soft); color: var(--ink); border: 0; border-radius: 16px; padding: 5px 6px 5px 12px; font: 15px var(--font); cursor: pointer; }
+.chip i { font-style: normal; font-size: 17px; line-height: 1; color: var(--soft); padding: 0 4px; }
+.results { display: grid; max-height: 280px; overflow-y: auto; border-radius: 8px; background: var(--field); }
+.results button { display: flex; justify-content: space-between; gap: 8px; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--ink); font: 16px var(--font); text-align: left; padding: 10px 12px; cursor: pointer; }
+.results button:first-child { border-top: 0; }
+.results button b { color: var(--accent); font-weight: 600; }
+.hint { font-size: 14px; color: var(--soft); }
+
+/* pending list */
+.pending .row { font-size: 15px; }
+.pending .label b { font-weight: 600; }
+.link { border: 0; background: transparent; color: var(--accent); font: 15px var(--font); padding: 4px 0; cursor: pointer; }
+.link.bad { color: var(--bad); }
+
 button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
-.btn { background: var(--accent); color: var(--accent-ink); border: 0; padding: 10px 16px; font-weight: 700; }
-.btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.btn-quiet { background: transparent; color: var(--accent); border: 1px solid var(--rule); padding: 8px 12px; }
-.undo { background: transparent; border: 0; color: var(--muted); padding: 2px 4px; font-size: 0.85rem; text-decoration: underline; }
-.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.row > * { min-width: 0; }
-.custom-list { display: grid; gap: 6px; font-family: var(--font-data); font-size: 0.8rem; }
-.custom-list div { display: flex; justify-content: space-between; gap: 8px; align-items: center; overflow-wrap: anywhere; }
-.note { font-size: 0.85rem; color: var(--muted); }
-.warn { font-size: 0.85rem; color: var(--bad); }
-.sendbar {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
-  background: var(--card); border-top: 1px solid var(--rule);
-  padding: 10px max(16px, env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
-}
-.sendbar-inner { max-width: 560px; margin: 0 auto; display: flex; gap: 10px; align-items: center; }
-.sendbar input { flex: 1; }
-#toast { min-height: 1.5em; font-size: 0.9rem; }
+.btn { width: 100%; border: 0; border-radius: 12px; background: var(--accent); color: var(--accent-ink); font: 600 17px var(--font); padding: 14px; cursor: pointer; }
+.btn:disabled { opacity: .4; cursor: default; }
+.sendbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-top: 1px solid var(--line);
+  padding: 10px max(16px, env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+.sendbar-inner { max-width: 540px; margin: 0 auto; display: grid; gap: 6px; }
+#toast { font-size: 14px; text-align: center; min-height: 1.2em; margin: 0; }
 #toast.ok { color: var(--accent); }
 #toast.err { color: var(--bad); }
-details summary { cursor: pointer; font-weight: 700; }
-details[open] summary { margin-bottom: 8px; }
-code { font-family: var(--font-data); font-size: 0.85em; }
-@media (prefers-reduced-motion: no-preference) { .pill { transition: background-color .15s; } }
+.notice { background: var(--surface); border-radius: 12px; padding: 14px 16px; display: grid; gap: 10px; font-size: 15px; }
+.notice a { color: var(--accent); }
+details.adv summary { cursor: pointer; color: var(--accent); font-size: 15px; padding: 2px 16px; }
+pre { font: 12px/1.45 ui-monospace, Menlo, monospace; overflow-x: auto; margin: 0; background: var(--surface); border-radius: 12px; padding: 12px 16px; }
+@media (prefers-reduced-motion: reduce) { .switch span, .switch span::after { transition: none; } }
 </style>
 </head>
 <body>
 <main>
   <header>
     <h1>Inky Remote</h1>
-    <p class="lede">Change settings while the Inky sits in its mount. Changes go to GitHub, and the Inky picks them up on its next wake.</p>
-    <div class="status" id="status"><span>Loading…</span></div>
+    <p class="status" id="status">Loading the Inky's settings…</p>
   </header>
 
-  <section class="group" id="token-card" hidden>
-    <h2>Connect to GitHub (once per phone)</h2>
-    <p class="note">Sending needs a GitHub token that can only change the InkyPi repo. Create a <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">fine-grained token</a> with <b>Only select repositories → InkyPi</b> and <b>Contents: Read and write</b>, then paste it here. It's stored only in this browser.</p>
-    <div class="row">
-      <input type="text" id="token-input" placeholder="github_pat_…" autocomplete="off" spellcheck="false">
-      <button class="btn" id="token-save">Save</button>
-    </div>
-  </section>
+  <div class="notice" id="token-card" hidden>
+    <b>Connect to GitHub to send changes</b>
+    <span>Paste the fine-grained token you made for the InkyPi repo (Contents: Read and write). It stays in this browser. <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Make a token</a></span>
+    <input type="text" id="token-input" class="wide" placeholder="github_pat_…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="GitHub token">
+    <button class="btn" id="token-save" type="button">Save token</button>
+  </div>
 
-  <div id="groups"></div>
+  <div class="section pending" id="pending" hidden></div>
 
-  <details class="group">
-    <summary>Queued file and how it works</summary>
-    <p class="note">The Inky applies the queued file once, on the first wake after it changes. Values it already has are left alone. A value you change later in the Inky's own web UI isn't overwritten unless the queued file changes again.</p>
-    <p class="note" style="margin-top:8px">The repo is public: don't put passwords or API keys in any setting here.</p>
-    <pre id="raw" style="overflow-x:auto;font-family:var(--font-data);font-size:0.75rem;margin:10px 0 0"></pre>
-    <div class="row" style="margin-top:10px">
-      <button class="btn-quiet" id="clear-queue">Clear the queue</button>
-      <button class="btn-quiet" id="forget-token" hidden>Forget token</button>
+  <nav class="tabs" id="tabs" role="tablist" aria-label="Settings pages"></nav>
+  <div id="panel" class="section" style="gap:22px"></div>
+
+  <details class="adv">
+    <summary>How this works</summary>
+    <div class="section" style="margin-top:10px">
+      <p class="section-foot">Sending saves your changes to GitHub. The Inky downloads them on its next wake while it's in a mount, before it draws the screen. It applies a sent batch once; it won't undo a change you later make on the Inky itself. The repo is public, so don't type passwords or keys into any field.</p>
+      <pre id="raw"></pre>
+      <div style="display:flex;gap:18px;padding:0 16px">
+        <button class="link bad" id="clear-queue" type="button">Clear everything queued</button>
+        <button class="link" id="forget-token" type="button" hidden>Forget token</button>
+      </div>
     </div>
   </details>
 </main>
 
 <div class="sendbar">
   <div class="sendbar-inner">
-    <input type="text" id="note-input" placeholder="Note (optional)" aria-label="Note for this change">
-    <button class="btn" id="send" disabled>Send</button>
+    <button class="btn" id="send" type="button" disabled>No changes</button>
+    <p id="toast" role="status"></p>
   </div>
-  <div class="sendbar-inner"><p id="toast" role="status"></p></div>
 </div>
 
 <script>
 const REPO = "Jackson8195/InkyPi", BRANCH = "my-edits";
-const QUEUE_PATH = "remote/pending_settings.json", SNAP_PATH = "remote/inky_snapshot.json";
-const TOKEN_KEY = "inky-remote-token";
+const QUEUE_PATH = "remote/pending_settings.json";
+const RAW = `https://raw.githubusercontent.com/${REPO}/${BRANCH}/`;
+const TOKEN_KEY = "inky-remote-token", TAB_KEY = "inky-remote-tab";
 
-const BIRD_FIELDS = [
-  { key: "theme", label: "Theme", type: "select", options: [["field_notes","Field Notes"],["night_watch","Night Watch"],["minimal","Minimal"],["pokemon","Pokemon"]] },
-  { key: "visitor_mode", label: "Which photo", type: "select", options: [["highest_score","Best score"],["most_recent","Most recent"]] },
-  { key: "ai_enhance", label: "AI styling", type: "flag", hint: "Replicate call on each new photo" },
-  { key: "ai_model", label: "AI model", type: "select", options: [["gpt-image-2","GPT Image 2 · $0.047"],["flux-kontext-pro","Flux Kontext Pro · $0.040"],["flux-2-pro","Flux 2 Pro · $0.015"]] },
-  { key: "ai_quality", label: "GPT Image quality", type: "select", options: [["high","High"],["medium","Medium"],["low","Low"]], showIf: s => s("ai_model") === "gpt-image-2" },
-  { key: "ai_style", label: "AI style", type: "select", options: [["colored pencil","Colored Pencil"],["colored ink pen","Colored Ink Pen"],["watercolor","Watercolor"],["vintage pen ink sketch","Vintage Pen Ink Sketch"],["oil painting","Oil Painting"],["acrylic painting","Acrylic Paint"],["graphite sketch","Graphite Sketch"]] },
-  { key: "ai_prompt_suffix", label: "Extra prompt", type: "textarea" },
-];
-const PLAYLIST_FIELDS = [
-  { key: "wittypi_enabled", label: "Wake on a schedule", type: "bool" },
-  { key: "wittypi_cycle_minutes", label: "Wake every (minutes)", type: "number", min: 15, max: 1440 },
-  { key: "wittypi_start_time", label: "First wake", type: "time" },
-  { key: "wittypi_end_time", label: "Last wake", type: "time" },
-];
-const DEVICE_FIELDS = [
-  { key: "orientation", label: "Orientation", type: "select", options: [["horizontal","Horizontal"],["vertical","Vertical"]] },
-  { key: "timezone", label: "Timezone", type: "text", placeholder: "America/New_York" },
-  ...["saturation","contrast","sharpness","brightness"].map(k => ({ key: k, sub: "image_settings", label: k[0].toUpperCase() + k.slice(1), type: "range" })),
-];
+// ---------- field definitions ----------
+const OPT = {
+  theme: [["field_notes","Field Notes"],["night_watch","Night Watch"],["minimal","Minimal"],["pokemon","Pokemon"]],
+  visitor_mode: [["highest_score","Best score"],["most_recent","Most recent"]],
+  ai_model: [["gpt-image-2","GPT Image 2 · $0.047"],["flux-kontext-pro","Flux Kontext · $0.040"],["flux-2-pro","Flux 2 Pro · $0.015"]],
+  ai_quality: [["low","Low"],["medium","Medium"],["high","High"]],
+  ai_style: [["colored pencil","Colored pencil"],["colored ink pen","Colored ink pen"],["watercolor","Watercolor"],["vintage pen ink sketch","Vintage pen & ink"],["oil painting","Oil painting"],["acrylic painting","Acrylic"],["graphite sketch","Graphite sketch"]],
+  filterMode: [["all","All birds"],["specific","Only these"],["exclude","All except"]],
+  orientation: [["horizontal","Horizontal"],["vertical","Vertical"]],
+};
+const LABELS = {
+  theme: "Theme", visitor_mode: "Photo", ai_enhance: "AI styling", ai_model: "Model", ai_quality: "Quality",
+  ai_style: "Style", ai_prompt_suffix: "Extra prompt", filterMode: "Birds", "bird_filter[]": "Only these birds",
+  "bird_exclude[]": "Birds to skip", wittypi_enabled: "Wake on schedule", wittypi_cycle_minutes: "Wake every",
+  wittypi_start_time: "First wake", wittypi_end_time: "Last wake", orientation: "Orientation", timezone: "Timezone",
+  saturation: "Saturation", contrast: "Contrast", sharpness: "Sharpness", brightness: "Brightness",
+};
 
-let token = null, snap = null, queued = {}, queueSha = null, draft = {};
-const chipUpdaters = [];
+let token = null, snap = null, queued = {}, queueSha = null, draft = {}, birds = null, tab = null;
+try { token = localStorage.getItem(TOKEN_KEY); tab = localStorage.getItem(TAB_KEY); } catch (e) {}
 
-try { token = localStorage.getItem(TOKEN_KEY); } catch (e) {}
-
-// ---- GitHub ----
-const b64encode = s => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
+// ---------- GitHub ----------
+const b64encode = s => { let b = ""; for (const c of new TextEncoder().encode(s)) b += String.fromCharCode(c); return btoa(b); };
 const b64decode = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\n/g, "")), c => c.charCodeAt(0)));
-function headers() {
-  const h = { Accept: "application/vnd.github+json" };
-  if (token) h.Authorization = "Bearer " + token;
-  return h;
-}
-async function getFile(path) {
-  const r = await fetch(`https://api.github.com/repos/${REPO}/contents/${path}?ref=${BRANCH}&t=${Date.now()}`, { headers: headers(), cache: "no-store" });
+const ghHeaders = () => ({ Accept: "application/vnd.github+json", ...(token ? { Authorization: "Bearer " + token } : {}) });
+async function getQueue() {
+  const r = await fetch(`https://api.github.com/repos/${REPO}/contents/${QUEUE_PATH}?ref=${BRANCH}&t=${Date.now()}`, { headers: ghHeaders(), cache: "no-store" });
   if (r.status === 404) return null;
-  if (r.status === 401) throw new Error("GitHub didn't accept the token. Paste a new one.");
-  if (!r.ok) throw new Error(`GitHub returned ${r.status} reading ${path}.`);
+  if (r.status === 401) { token = null; throw new Error("GitHub didn't accept the saved token. Paste a new one."); }
+  if (r.status === 403) throw new Error("GitHub is limiting requests right now. Connect your token, or try again in a few minutes.");
+  if (!r.ok) throw new Error(`GitHub returned ${r.status}.`);
   const j = await r.json();
   return { sha: j.sha, text: b64decode(j.content) };
 }
-async function putFile(path, text, sha, message) {
-  const r = await fetch(`https://api.github.com/repos/${REPO}/contents/${path}`, {
-    method: "PUT", headers: { ...headers(), "Content-Type": "application/json" },
+async function putQueue(text, sha, message) {
+  const r = await fetch(`https://api.github.com/repos/${REPO}/contents/${QUEUE_PATH}`, {
+    method: "PUT", headers: { ...ghHeaders(), "Content-Type": "application/json" },
     body: JSON.stringify({ message, content: b64encode(text), branch: BRANCH, ...(sha ? { sha } : {}) }),
   });
-  if (r.status === 409 || r.status === 422) throw new Error("The queue changed somewhere else. Reload the page and make your change again.");
-  if (r.status === 401 || r.status === 403 || r.status === 404) throw new Error("GitHub refused the save. Check the token has Contents: Read and write on InkyPi.");
-  if (!r.ok) throw new Error(`GitHub returned ${r.status} saving the queue.`);
+  if (r.status === 409 || r.status === 422) throw new Error("The queue was changed somewhere else. Reload the page and try again.");
+  if ([401, 403, 404].includes(r.status)) throw new Error("GitHub refused the save. Check the token can read and write InkyPi's contents.");
+  if (!r.ok) throw new Error(`GitHub returned ${r.status} while saving.`);
   return (await r.json()).content.sha;
 }
+async function getRaw(path) {
+  const r = await fetch(RAW + path + "?t=" + Math.floor(Date.now() / 60000), { cache: "no-store" });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`Couldn't load ${path} (${r.status}).`);
+  return r.text();
+}
 
-// ---- refs into the queue file / snapshot ----
+// ---------- queue document helpers ----------
 // ref: {kind:"device", key, sub?} | {kind:"playlist", name, key} | {kind:"plugin", playlist, instance, key}
 const UNSET = Symbol("unset");
 function readFrom(doc, ref) {
   if (!doc) return UNSET;
   if (ref.kind === "device") {
-    const d = doc.device || {};
-    const box = ref.sub ? (d[ref.sub] || {}) : d;
+    const d = doc.device || {}, box = ref.sub ? (d[ref.sub] || {}) : d;
     return ref.key in box ? box[ref.key] : UNSET;
   }
   if (ref.kind === "playlist") {
@@ -212,7 +234,7 @@ function readFrom(doc, ref) {
     return p && ref.key in p ? p[ref.key] : UNSET;
   }
   const e = (doc.plugins || []).find(e => e.playlist === ref.playlist && e.instance === ref.instance);
-  const s = e && e.settings || {};
+  const s = (e && e.settings) || {};
   return ref.key in s ? s[ref.key] : UNSET;
 }
 function writeTo(doc, ref, value) {
@@ -223,234 +245,313 @@ function writeTo(doc, ref, value) {
     if (value === UNSET) delete box[ref.key]; else box[ref.key] = value;
     if (ref.sub && !Object.keys(box).length) delete doc.device[ref.sub];
     if (!Object.keys(doc.device).length) delete doc.device;
-    return;
-  }
-  if (ref.kind === "playlist") {
+  } else if (ref.kind === "playlist") {
     doc.playlists = doc.playlists || [];
     let p = doc.playlists.find(p => p.name === ref.name);
-    if (!p) { if (value === UNSET) return; p = { name: ref.name }; doc.playlists.push(p); }
+    if (!p) { if (value === UNSET) { if (!doc.playlists.length) delete doc.playlists; return; } p = { name: ref.name }; doc.playlists.push(p); }
     if (value === UNSET) delete p[ref.key]; else p[ref.key] = value;
     if (Object.keys(p).length === 1) doc.playlists = doc.playlists.filter(x => x !== p);
     if (!doc.playlists.length) delete doc.playlists;
-    return;
+  } else {
+    doc.plugins = doc.plugins || [];
+    let e = doc.plugins.find(e => e.playlist === ref.playlist && e.instance === ref.instance);
+    if (!e) { if (value === UNSET) { if (!doc.plugins.length) delete doc.plugins; return; } e = { playlist: ref.playlist, instance: ref.instance, settings: {} }; doc.plugins.push(e); }
+    e.settings = e.settings || {};
+    if (value === UNSET) delete e.settings[ref.key]; else e.settings[ref.key] = value;
+    if (!Object.keys(e.settings).length) doc.plugins = doc.plugins.filter(x => x !== e);
+    if (!doc.plugins.length) delete doc.plugins;
   }
-  doc.plugins = doc.plugins || [];
-  let e = doc.plugins.find(e => e.playlist === ref.playlist && e.instance === ref.instance);
-  if (!e) { if (value === UNSET) return; e = { playlist: ref.playlist, instance: ref.instance, settings: {} }; doc.plugins.push(e); }
-  e.settings = e.settings || {};
-  if (value === UNSET) delete e.settings[ref.key]; else e.settings[ref.key] = value;
-  if (!Object.keys(e.settings).length) doc.plugins = doc.plugins.filter(x => x !== e);
-  if (!doc.plugins.length) delete doc.plugins;
 }
-// In plugin settings, a missing key and null both mean "off / not set".
 const norm = v => (v === UNSET || v === undefined ? null : v);
 const same = (a, b) => JSON.stringify(norm(a)) === JSON.stringify(norm(b));
-function current(ref) { return readFrom(snap, ref); }
-function effective(ref) { const d = readFrom(draft, ref); return d !== UNSET ? d : current(ref); }
-function setDraft(ref, value) {
-  // Matching what the Inky already has (per the snapshot) means there is nothing to queue.
-  if (snap && same(value, current(ref)) && readFrom(queued, ref) === UNSET) writeTo(draft, ref, UNSET);
-  else writeTo(draft, ref, value);
-  refreshChips();
+const onInky = ref => readFrom(snap, ref);
+const value = ref => { const d = readFrom(draft, ref); return d !== UNSET ? d : onInky(ref); };
+function set(ref, v) {
+  // Back to what the Inky already has, and nothing queued for it: nothing to send.
+  if (snap && same(v, onInky(ref)) && readFrom(queued, ref) === UNSET) writeTo(draft, ref, UNSET);
+  else writeTo(draft, ref, v);
+  render();
+}
+function refs(doc) {
+  const out = [];
+  const d = doc.device || {};
+  for (const [k, v] of Object.entries(d)) {
+    if (v && typeof v === "object" && !Array.isArray(v)) for (const k2 of Object.keys(v)) out.push({ kind: "device", sub: k, key: k2 });
+    else out.push({ kind: "device", key: k });
+  }
+  for (const p of doc.playlists || []) for (const k of Object.keys(p)) if (k !== "name") out.push({ kind: "playlist", name: p.name, key: k });
+  for (const e of doc.plugins || []) for (const k of Object.keys(e.settings || {})) out.push({ kind: "plugin", playlist: e.playlist, instance: e.instance, key: k });
+  return out;
+}
+const refId = r => JSON.stringify([r.kind, r.sub, r.name, r.playlist, r.instance, r.key]);
+function unsent() {
+  const seen = new Map();
+  for (const r of [...refs(queued), ...refs(draft)]) seen.set(refId(r), r);
+  return [...seen.values()].filter(r => readFrom(queued, r) === UNSET ? readFrom(draft, r) !== UNSET : readFrom(draft, r) === UNSET || !same(readFrom(queued, r), readFrom(draft, r)));
+}
+function rowState(ref) {
+  const q = readFrom(queued, ref), d = readFrom(draft, ref);
+  if ((q === UNSET) !== (d === UNSET) || !same(q, d)) return "changed";
+  return q !== UNSET ? "queued" : "";
+}
+function show(ref, v) {
+  v = norm(v);
+  const opts = OPT[ref.key];
+  if (v === null) return ref.key === "ai_enhance" ? "Off" : "Not set";
+  if (Array.isArray(v)) return v.length ? `${v.length} bird${v.length === 1 ? "" : "s"}` : "None";
+  if (ref.key === "ai_enhance") return v === "true" ? "On" : "Off";
+  if (v === true) return "On"; if (v === false) return "Off";
+  if (opts) { const o = opts.find(o => o[0] === v); if (o) return o[1]; }
+  if (ref.key === "wittypi_cycle_minutes") return `${v} min`;
+  return v === "" ? "Empty" : String(v);
+}
+function where(ref) {
+  if (ref.kind === "device") return "Display";
+  if (ref.kind === "playlist") return ref.name;
+  return `${ref.playlist} · ${ref.instance}`;
 }
 
-function countChanges() {
-  const flat = doc => {
-    const out = {};
-    const d = doc.device || {};
-    for (const [k, v] of Object.entries(d)) {
-      if (v && typeof v === "object" && !Array.isArray(v)) for (const [k2, v2] of Object.entries(v)) out[`d.${k}.${k2}`] = v2;
-      else out[`d.${k}`] = v;
-    }
-    for (const p of doc.playlists || []) for (const [k, v] of Object.entries(p)) if (k !== "name") out[`p.${p.name}.${k}`] = v;
-    for (const e of doc.plugins || []) for (const [k, v] of Object.entries(e.settings || {})) out[`x.${e.playlist}.${e.instance}.${k}`] = v;
-    return out;
-  };
-  const a = flat(queued), b = flat(draft);
-  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
-  let n = 0;
-  for (const k of keys) if (!(k in a) || !(k in b) || JSON.stringify(a[k]) !== JSON.stringify(b[k])) n++;
-  return n;
-}
-
-// ---- rendering ----
-const el = (tag, attrs = {}, ...kids) => {
+// ---------- small DOM helpers ----------
+const h = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
+    if (v === undefined || v === null || v === false) continue;
     if (k === "class") n.className = v; else if (k === "text") n.textContent = v;
-    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v); else if (v !== undefined && v !== null) n.setAttribute(k, v);
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v === true ? "" : v);
   }
-  for (const k of kids) if (k) n.append(k);
+  for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) n.append(k);
   return n;
 };
-const describe = (v, def) => {
-  v = norm(v);
-  if (v === null) return def && def.type === "select" ? "not set" : "off / not set";
-  if (def && def.type === "flag") return v === "true" ? "on" : String(v);
-  const opt = def && def.options && def.options.find(o => o[0] === v);
-  if (opt) return opt[1];
-  if (v === true) return "on"; if (v === false) return "off";
-  return typeof v === "string" && v === "" ? "(empty)" : String(v);
-};
 let uid = 0;
-function fieldRow(def, ref, onChange) {
-  const id = `f-${++uid}`;
-  const val = effective(ref);
-  let input, control;
-  if (def.type === "select") {
-    input = el("select", { id });
-    const opts = def.options.slice();
-    if (norm(val) !== null && !opts.some(o => o[0] === val)) opts.push([val, val]);
-    if (norm(val) === null) input.append(el("option", { value: "", text: "— not set —" }));
-    for (const [v, t] of opts) input.append(el("option", { value: v, text: t }));
-    input.value = norm(val) ?? "";
-    input.addEventListener("change", () => { setDraft(ref, input.value || null); onChange && onChange(); });
-    control = input;
-  } else if (def.type === "flag" || def.type === "bool") {
-    input = el("input", { type: "checkbox", id });
-    input.checked = def.type === "flag" ? norm(val) === "true" : norm(val) === true;
-    input.addEventListener("change", () => setDraft(ref, def.type === "flag" ? (input.checked ? "true" : null) : input.checked));
-    control = el("label", { class: "switch", for: id }, input, el("span", { text: def.hint || "" }));
-  } else if (def.type === "range") {
-    const shown = el("span", { class: "range-val" });
-    input = el("input", { type: "range", id, min: "0", max: "2", step: "0.1" });
-    input.value = norm(val) ?? 1;
-    shown.textContent = Number(input.value).toFixed(1);
-    input.addEventListener("input", () => { shown.textContent = Number(input.value).toFixed(1); setDraft(ref, Number(input.value)); });
-    control = el("div", { class: "row", style: "flex:1" }, input, shown);
-  } else if (def.type === "number") {
-    input = el("input", { type: "number", id, min: def.min, max: def.max, inputmode: "numeric" });
-    input.value = norm(val) ?? "";
-    input.addEventListener("change", () => {
-      const n = parseInt(input.value, 10);
-      if (Number.isFinite(n) && n >= def.min && n <= def.max) setDraft(ref, n);
-      else { toast(`${def.label} must be between ${def.min} and ${def.max}.`, "err"); input.value = norm(effective(ref)) ?? ""; }
-    });
-    control = input;
-  } else if (def.type === "time") {
-    input = el("input", { type: "text", id, placeholder: "HH:MM", inputmode: "numeric", maxlength: "5" });
-    input.value = norm(val) ?? "";
-    input.addEventListener("change", () => {
-      const v = input.value.trim();
-      if (/^([01]\d|2[0-3]):[0-5]\d$|^24:00$/.test(v)) setDraft(ref, v);
-      else { toast("Times are 24-hour HH:MM, like 06:00 or 21:30.", "err"); input.value = norm(effective(ref)) ?? ""; }
-    });
-    control = input;
+function row(ref, label, control, opts = {}) {
+  const st = rowState(ref);
+  const was = st === "changed" && snap && onInky(ref) !== UNSET ? `Inky has: ${show(ref, onInky(ref))}` : st === "queued" ? "Queued for next wake" : opts.hint;
+  return h("div", { class: `row ${opts.stack ? "stack" : ""} ${st}` },
+    h("div", { class: "label" }, h("span", { id: opts.labelId, text: label }), was ? h("small", { text: was }) : null),
+    h("div", { class: "control", style: opts.stack ? "justify-content:stretch" : null }, control));
+}
+function selectRow(ref, label) {
+  const id = `f${++uid}`, v = norm(value(ref));
+  const sel = h("select", { id, "aria-label": label, onchange: e => set(ref, e.target.value || null) });
+  const opts = OPT[ref.key].slice();
+  if (v !== null && !opts.some(o => o[0] === v)) opts.push([v, v]);
+  if (v === null) sel.append(h("option", { value: "", text: "Not set" }));
+  for (const [val, text] of opts) sel.append(h("option", { value: val, text }));
+  sel.value = v ?? "";
+  return row(ref, label, sel);
+}
+function segRow(ref, label, onPick) {
+  const v = norm(value(ref)) ?? OPT[ref.key][0][0];
+  const seg = h("div", { class: "seg", role: "group", "aria-label": label },
+    OPT[ref.key].map(([val, text]) => h("button", { type: "button", "aria-pressed": String(v === val), text, onclick: () => (onPick || (x => set(ref, x)))(val) })));
+  return row(ref, label, seg, { stack: true });
+}
+function switchRow(ref, label, asString, hint) {
+  const v = norm(value(ref));
+  const input = h("input", { type: "checkbox", role: "switch", "aria-label": label, onchange: e => set(ref, asString ? (e.target.checked ? "true" : null) : e.target.checked) });
+  input.checked = asString ? v === "true" : v === true;
+  return row(ref, label, h("label", { class: "switch" }, input, h("span")), { hint });
+}
+function numberRow(ref, label, min, max, unit) {
+  const input = h("input", { type: "number", class: "short", inputmode: "numeric", min, max, "aria-label": label });
+  input.value = norm(value(ref)) ?? "";
+  input.addEventListener("change", () => {
+    const n = parseInt(input.value, 10);
+    if (Number.isFinite(n) && n >= min && n <= max) set(ref, n);
+    else { toast(`${label} has to be between ${min} and ${max}.`, "err"); render(); }
+  });
+  return row(ref, label, [input, h("span", { class: "hint", text: unit })]);
+}
+function timeRow(ref, label) {
+  const input = h("input", { type: "text", class: "short", inputmode: "numeric", maxlength: "5", placeholder: "HH:MM", "aria-label": label });
+  input.value = norm(value(ref)) ?? "";
+  input.addEventListener("change", () => {
+    const v = input.value.trim().replace(/^(\d):/, "0$1:");
+    if (/^([01]\d|2[0-3]):[0-5]\d$|^24:00$/.test(v)) set(ref, v);
+    else { toast("Use 24-hour time, like 07:00 or 17:30.", "err"); render(); }
+  });
+  return row(ref, label, input);
+}
+function textRow(ref, label, opts = {}) {
+  const el = opts.multi ? h("textarea", { "aria-label": label, rows: "3" }) : h("input", { type: "text", class: "wide", "aria-label": label, autocapitalize: "off", placeholder: opts.placeholder });
+  el.value = norm(value(ref)) ?? "";
+  el.addEventListener("change", () => {
+    const v = opts.multi ? el.value : el.value.trim();
+    if (!opts.multi && !v) { writeTo(draft, ref, UNSET); render(); return; } // empty timezone would break the Inky
+    set(ref, v);
+  });
+  return row(ref, label, el, { stack: true });
+}
+function rangeRow(ref, label) {
+  const shown = h("span", { class: "range-val" });
+  const input = h("input", { type: "range", min: "0", max: "2", step: "0.1", "aria-label": label });
+  input.value = norm(value(ref)) ?? 1;
+  shown.textContent = Number(input.value).toFixed(1);
+  input.addEventListener("input", () => { shown.textContent = Number(input.value).toFixed(1); });
+  input.addEventListener("change", () => set(ref, Number(input.value)));
+  return row(ref, label, h("div", { class: "range-wrap" }, input, shown), { stack: true });
+}
+const section = (title, rows, foot) => h("div", { class: "section" },
+  title ? h("div", { class: "section-title", text: title }) : null,
+  h("div", { class: "card" }, rows), foot ? h("p", { class: "section-foot", text: foot }) : null);
+
+// ---------- bird picker ----------
+let birdSearch = "";
+function birdPicker(ref, title) {
+  const chosen = (norm(value(ref)) || []).slice();
+  const wrap = h("div", { style: "display:grid;gap:10px;width:100%" });
+  const chips = h("div", { class: "chips" }, chosen.length ? chosen.map(b => h("button", { type: "button", class: "chip", "aria-label": `Remove ${b}`, onclick: () => set(ref, chosen.filter(x => x !== b)) }, b, h("i", { text: "×", "aria-hidden": "true" })))
+    : h("span", { class: "hint", text: "No birds picked yet." }));
+  const search = h("input", { type: "text", class: "wide", placeholder: birds ? `Search ${birds.length} species…` : "Loading species…", "aria-label": "Search birds", autocapitalize: "off", spellcheck: "false" });
+  search.value = birdSearch;
+  const results = h("div", { class: "results", hidden: true });
+  const fill = () => {
+    birdSearch = search.value;
+    const q = search.value.trim().toLowerCase();
+    results.replaceChildren();
+    if (!q || !birds) { results.hidden = true; return; }
+    const hits = birds.filter(b => b.toLowerCase().includes(q) && !chosen.includes(b)).slice(0, 40);
+    results.hidden = false;
+    if (!hits.length) results.append(h("button", { type: "button", disabled: true, text: "No species match" }));
+    for (const b of hits) results.append(h("button", { type: "button", onclick: () => { birdSearch = ""; set(ref, [...chosen, b].sort()); } }, h("span", { text: b }), h("b", { text: "Add" })));
+  };
+  search.addEventListener("input", fill);
+  fill();
+  wrap.append(chips, search, results);
+  if (!birds) loadBirds();
+  return row(ref, title, wrap, { stack: true });
+}
+async function loadBirds() {
+  if (loadBirds.busy) return; loadBirds.busy = true;
+  try {
+    const text = await getRaw("src/plugins/bird_cam/bird_list/inat_bird_labels.txt");
+    birds = [...new Set((text || "").split("\n").map(l => (l.trim().match(/\(([^)]+)\)$/) || [])[1]).filter(Boolean))].sort();
+    render();
+  } catch (e) { toast("Couldn't load the species list. Check the connection and reload.", "err"); }
+  loadBirds.busy = false;
+}
+
+// ---------- tabs ----------
+function tabsList() {
+  const mounted = (snap && snap.mounted_playlists) || [];
+  const list = mounted.map(name => ({ id: "pl:" + name, title: name, kind: "playlist", name }));
+  list.push({ id: "display", title: "Display", kind: "display" });
+  const others = ((snap && snap.playlists) || []).filter(p => !mounted.includes(p.name));
+  if (others.length) list.push({ id: "other", title: "Other", kind: "other", others });
+  return list;
+}
+function tabHasChanges(t) {
+  return unsent().some(r => t.kind === "display" ? r.kind === "device"
+    : t.kind === "playlist" ? (r.name === t.name || r.playlist === t.name)
+    : t.others.some(p => r.name === p.name || r.playlist === p.name));
+}
+function wakeSection(name, foot, title = "Wake schedule") {
+  const r = k => ({ kind: "playlist", name, key: k });
+  return section(title, [
+    switchRow(r("wittypi_enabled"), "Wake on schedule"),
+    numberRow(r("wittypi_cycle_minutes"), "Wake every", 15, 1440, "min"),
+    timeRow(r("wittypi_start_time"), "First wake"),
+    timeRow(r("wittypi_end_time"), "Last wake"),
+  ], foot);
+}
+function birdCamSections(inst) {
+  const r = k => ({ kind: "plugin", playlist: inst.playlist, instance: inst.instance, key: k });
+  const mode = norm(value(r("filterMode"))) || "all";
+  const birdRows = [];
+  if (mode === "specific_photo") {
+    birdRows.push(row(r("filterMode"), "Birds", h("span", { class: "hint", text: "Pinned photo" }), { hint: norm(value(r("specific_filename"))) || "" }));
+    birdRows.push(h("div", { class: "row" }, h("button", { class: "link", type: "button", text: "Stop pinning, show birds again", onclick: () => set(r("filterMode"), "all") })));
   } else {
-    input = el(def.type === "textarea" ? "textarea" : "input", { id, ...(def.type === "textarea" ? {} : { type: "text" }), placeholder: def.placeholder || "" });
-    input.value = norm(val) ?? "";
-    input.addEventListener("change", () => {
-      // An empty timezone would break the Inky; an empty prompt suffix is a real value.
-      if (def.type === "text" && !input.value.trim()) { writeTo(draft, ref, UNSET); render(); return; }
-      setDraft(ref, def.type === "text" ? input.value.trim() : input.value);
-    });
-    control = input;
+    birdRows.push(segRow(r("filterMode"), "Birds"));
+    if (mode === "specific") birdRows.push(birdPicker(r("bird_filter[]"), "Show only these birds"));
+    if (mode === "exclude") birdRows.push(birdPicker(r("bird_exclude[]"), "Skip these birds"));
   }
-  const chips = el("span", { class: "chips" });
-  const now = el("div", { class: "now" });
-  const row = el("div", { class: "field" }, el("label", { for: id, text: def.label }), chips, now, el("div", { class: "control" }, control));
-  const update = () => {
-    chips.replaceChildren();
-    const q = readFrom(queued, ref), d = readFrom(draft, ref);
-    if (!same(q === UNSET ? null : q, d === UNSET ? null : d) || (q === UNSET) !== (d === UNSET)) {
-      chips.append(el("span", { class: "pill pending", text: "not sent" }));
-    } else if (q !== UNSET) {
-      chips.append(el("span", { class: "pill queued", text: "queued" }));
-    }
-    if (d !== UNSET) chips.append(el("button", { class: "undo", type: "button", text: "undo", "aria-label": `Undo ${def.label}`, onclick: () => {
-      writeTo(draft, ref, UNSET); render();
-    } }));
-    now.textContent = snap ? `On the Inky: ${current(ref) === UNSET ? "unknown" : describe(current(ref), def)}` : "";
-  };
-  chipUpdaters.push(update);
-  update();
-  return row;
+  const ai = norm(value(r("ai_enhance"))) === "true";
+  const aiRows = [switchRow(r("ai_enhance"), "AI styling", true, "Paid Replicate call per new photo")];
+  if (ai) {
+    aiRows.push(selectRow(r("ai_model"), "Model"));
+    if (norm(value(r("ai_model"))) === "gpt-image-2") aiRows.push(selectRow(r("ai_quality"), "Quality"));
+    aiRows.push(selectRow(r("ai_style"), "Style"));
+    aiRows.push(textRow(r("ai_prompt_suffix"), "Extra prompt", { multi: true }));
+  }
+  return [
+    section(inst.instance, [selectRow(r("theme"), "Theme"), segRow(r("visitor_mode"), "Photo")]),
+    section("Which birds", birdRows, mode === "exclude" ? "Skipping needs the bird cam's visitor counts; if it can't get them, it shows any bird." : null),
+    section("AI styling", aiRows),
+  ];
+}
+function customSection(inst) {
+  const r = k => ({ kind: "plugin", playlist: inst.playlist, instance: inst.instance, key: k });
+  const e = (draft.plugins || []).find(e => e.playlist === inst.playlist && e.instance === inst.instance);
+  const rows = Object.entries((e && e.settings) || {}).map(([k, v]) => h("div", { class: `row ${rowState(r(k))}` },
+    h("div", { class: "label" }, h("span", { text: k }), h("small", { text: v === null ? "Remove" : JSON.stringify(v) })),
+    h("button", { class: "link", type: "button", text: "Undo", onclick: () => { writeTo(draft, r(k), UNSET); render(); } })));
+  const key = h("input", { type: "text", class: "wide", placeholder: "Setting name", autocapitalize: "off", spellcheck: "false", "aria-label": "Setting name" });
+  const val = h("input", { type: "text", class: "wide", placeholder: "New value", autocapitalize: "off", "aria-label": "New value" });
+  const add = remove => { const k = key.value.trim(); if (!k) { toast("Type the setting name first.", "err"); return; } writeTo(draft, r(k), remove ? null : val.value); render(); };
+  rows.push(h("div", { class: "row stack" }, key, val, h("div", { style: "display:flex;gap:20px" },
+    h("button", { class: "link", type: "button", text: "Set it", onclick: () => add(false) }),
+    h("button", { class: "link", type: "button", text: "Remove it", onclick: () => add(true) }))));
+  return section(inst.instance, rows, "This plugin has no form here yet. Use the setting's name exactly as the Inky stores it.");
+}
+function panelFor(t) {
+  const out = [];
+  const instances = p => ((snap && snap.plugins) || []).filter(i => i.playlist === p);
+  if (t.kind === "playlist") {
+    for (const inst of instances(t.name)) out.push(...(inst.plugin_id === "bird_cam" ? birdCamSections(inst) : [customSection(inst)]));
+    out.push(wakeSection(t.name, "Times are the Inky's local time."));
+  } else if (t.kind === "display") {
+    const r = (k, sub) => ({ kind: "device", key: k, sub });
+    out.push(section("Screen", [segRow(r("orientation"), "Orientation"), textRow(r("timezone"), "Timezone", { placeholder: "America/New_York" })]));
+    out.push(section("Image", ["saturation", "contrast", "sharpness", "brightness"].map(k => rangeRow(r(k, "image_settings"), LABELS[k])), "1.0 leaves the image as drawn."));
+  } else {
+    for (const p of t.others) out.push(wakeSection(p.name, null, `${p.name} wake schedule`));
+  }
+  return out;
 }
 
-function customBlock(entry) {
-  // Plugins without a built-in form: queue any setting by its name (as it appears in device.json).
-  const ref = k => ({ kind: "plugin", playlist: entry.playlist, instance: entry.instance, key: k });
-  const list = el("div", { class: "custom-list" });
-  const e = (draft.plugins || []).find(e => e.playlist === entry.playlist && e.instance === entry.instance);
-  for (const [k, v] of Object.entries(e && e.settings || {})) {
-    list.append(el("div", {}, el("span", { text: `${k} → ${v === null ? "remove" : JSON.stringify(v)}` }),
-      el("button", { class: "undo", type: "button", text: "undo", onclick: () => { writeTo(draft, ref(k), UNSET); render(); } })));
-  }
-  const keyIn = el("input", { type: "text", placeholder: "setting name", "aria-label": "Setting name", spellcheck: "false" });
-  const valIn = el("input", { type: "text", placeholder: "value", "aria-label": "Setting value" });
-  const add = remove => {
-    const k = keyIn.value.trim();
-    if (!k) { toast("Type the setting's name first.", "err"); return; }
-    writeTo(draft, ref(k), remove ? null : valIn.value); render();
-  };
-  return el("div", { style: "display:grid;gap:8px;padding-top:8px" },
-    el("p", { class: "note", text: "No form for this plugin yet. You can still queue a setting by its exact name." }),
-    list,
-    el("div", { class: "row" }, keyIn, valIn),
-    el("div", { class: "row" },
-      el("button", { class: "btn-quiet", type: "button", text: "Set it", onclick: () => add(false) }),
-      el("button", { class: "btn-quiet", type: "button", text: "Remove it", onclick: () => add(true) })));
-}
-
+// ---------- render ----------
 function render() {
-  chipUpdaters.length = 0;
-  const root = document.getElementById("groups");
-  root.replaceChildren();
-  const mounted = new Set(snap && snap.mounted_playlists || []);
-  const playlists = (snap && snap.playlists || []).slice().sort((a, b) => mounted.has(b.name) - mounted.has(a.name));
-  const plugins = (snap && snap.plugins || []).slice();
-  // Entries queued for instances the snapshot doesn't know about still get shown.
-  for (const e of queued.plugins || []) if (!plugins.some(p => p.playlist === e.playlist && p.instance === e.instance)) plugins.push({ ...e, plugin_id: null, settings: {} });
+  uid = 0;
+  const tabs = tabsList();
+  // Don't overwrite the remembered tab: before the snapshot loads, only Display exists.
+  const activeId = tabs.some(t => t.id === tab) ? tab : tabs[0].id;
+  const nav = document.getElementById("tabs");
+  nav.replaceChildren(...tabs.map(t => h("button", { type: "button", role: "tab", "aria-selected": String(t.id === activeId), onclick: () => {
+    tab = t.id; try { localStorage.setItem(TAB_KEY, tab); } catch (e) {} render(); window.scrollTo({ top: 0 });
+  } }, t.title, tabHasChanges(t) ? h("span", { class: "dot", "aria-label": "has changes" }) : null)));
+  const active = tabs.find(t => t.id === activeId);
+  const panel = document.getElementById("panel");
+  const keepFocus = document.activeElement && document.activeElement.getAttribute("aria-label") === "Search birds";
+  panel.replaceChildren(...panelFor(active));
+  if (keepFocus) { const s = panel.querySelector('[aria-label="Search birds"]'); if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); } }
 
-  for (const pl of playlists) {
-    const inst = plugins.filter(p => p.playlist === pl.name);
-    const g = el("section", { class: "group" },
-      el("div", { class: "group-head" }, el("h3", { text: pl.name }), el("span", { class: "sub", text: mounted.has(pl.name) ? "mount playlist" : "playlist" })));
-    for (const def of PLAYLIST_FIELDS) g.append(fieldRow(def, { kind: "playlist", name: pl.name, key: def.key }));
-    root.append(el("div", {}, el("h2", { text: "Wake schedule" }), g));
-    for (const p of inst) root.append(pluginGroup(p));
-  }
-  for (const p of plugins.filter(p => !playlists.some(pl => pl.name === p.playlist))) root.append(pluginGroup(p));
+  // pending list
+  const pend = unsent();
+  const pendEl = document.getElementById("pending");
+  pendEl.hidden = !pend.length;
+  pendEl.replaceChildren(h("div", { class: "section-title", text: "Ready to send" }), h("div", { class: "card" }, pend.map(r => {
+    const d = readFrom(draft, r);
+    return h("div", { class: "row changed" },
+      h("div", { class: "label" }, h("span", {}, h("b", { text: LABELS[r.key] || r.key }), ` → ${d === UNSET ? "no change" : show(r, d)}`), h("small", { text: where(r) })),
+      h("button", { class: "link", type: "button", text: "Undo", onclick: () => {
+        const q = readFrom(queued, r); writeTo(draft, r, q === UNSET ? UNSET : JSON.parse(JSON.stringify(q))); render();
+      } }));
+  })));
 
-  const dg = el("section", { class: "group" });
-  for (const def of DEVICE_FIELDS) dg.append(fieldRow(def, { kind: "device", key: def.key, sub: def.sub }));
-  root.append(el("div", {}, el("h2", { text: "Display" }), dg));
-
-  if (!snap) root.prepend(el("p", { class: "warn", text: "No snapshot of the Inky's settings yet, so its playlists and plugins aren't listed. Display settings can still be queued." }));
-  refreshChips();
-}
-function pluginGroup(p) {
-  const g = el("section", { class: "group" },
-    el("div", { class: "group-head" }, el("h3", { text: p.instance }), el("span", { class: "sub", text: `${p.plugin_id || "plugin"} · ${p.playlist}` })));
-  if (p.plugin_id === "bird_cam") {
-    const ref = k => ({ kind: "plugin", playlist: p.playlist, instance: p.instance, key: k });
-    const get = k => norm(effective(ref(k)));
-    for (const def of BIRD_FIELDS) {
-      if (def.showIf && !def.showIf(get)) continue;
-      g.append(fieldRow(def, ref(def.key), def.key === "ai_model" ? render : null));
-    }
-  } else {
-    g.append(customBlock(p));
-  }
-  return el("div", {}, el("h2", { text: "Plugin" }), g);
-}
-
-function refreshChips() {
-  chipUpdaters.forEach(f => f());
-  const n = countChanges();
-  const send = document.getElementById("send");
-  send.disabled = n === 0;
-  send.textContent = n ? `Send ${n}` : "Send";
-  const raw = JSON.stringify(cleanDoc(draft), null, 2);
-  document.getElementById("raw").textContent = raw;
+  // status + send button
+  const nQueued = refs(queued).length;
   const status = document.getElementById("status");
-  status.replaceChildren();
-  const queuedCount = countIn(queued);
-  status.append(el("span", { class: queuedCount ? "pill queued" : "pill", text: queuedCount ? `${queuedCount} queued for next wake` : "Queue empty" }));
-  if (n) status.append(el("span", { class: "pill pending", text: `${n} not sent` }));
-  if (snap && snap.taken_at) status.append(el("span", { text: `Inky values as of ${new Date(snap.taken_at).toLocaleString()}` }));
+  status.replaceChildren(
+    nQueued ? h("b", { text: `${nQueued} change${nQueued === 1 ? "" : "s"} waiting for the next wake.` }) : "Nothing waiting for the Inky.",
+    snap && snap.taken_at ? ` Settings as of ${new Date(snap.taken_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}.` : "");
+  const send = document.getElementById("send");
+  send.disabled = !pend.length;
+  send.textContent = pend.length ? `Send ${pend.length} change${pend.length === 1 ? "" : "s"} to the Inky` : "No changes";
+  document.getElementById("raw").textContent = JSON.stringify(cleanDoc(draft), null, 2);
+  document.getElementById("token-card").hidden = !!token;
+  document.getElementById("forget-token").hidden = !token;
 }
-function countIn(doc) { const saved = queued; queued = {}; const save = draft; draft = doc; const n = countChanges(); draft = save; queued = saved; return n; }
 function cleanDoc(doc) {
   const out = { note: doc.note || "" };
   for (const k of ["device", "playlists", "plugins"]) if (doc[k]) out[k] = doc[k];
@@ -465,66 +566,58 @@ function toast(msg, kind = "ok") {
   toastTimer = setTimeout(() => { t.textContent = ""; }, kind === "err" ? 9000 : 6000);
 }
 
-async function save(doc, message) {
-  if (!token) { document.getElementById("token-card").hidden = false; toast("Connect a GitHub token first (top of the page).", "err"); window.scrollTo({ top: 0 }); return; }
+async function save(doc, message, done) {
+  if (!token) { toast("Connect your GitHub token first (top of the page).", "err"); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
   const btn = document.getElementById("send");
   btn.disabled = true; btn.textContent = "Sending…";
   try {
     const text = JSON.stringify(cleanDoc(doc), null, 2) + "\n";
-    queueSha = await putFile(QUEUE_PATH, text, queueSha, message);
+    queueSha = await putQueue(text, queueSha, message);
     queued = JSON.parse(text); draft = JSON.parse(text);
-    document.getElementById("note-input").value = "";
-    toast("Sent. The Inky applies it on its next wake.");
-  } catch (e) {
-    toast(e.message, "err");
-  }
+    toast(done);
+  } catch (e) { toast(e.message, "err"); }
   render();
 }
-
 document.getElementById("send").addEventListener("click", () => {
-  const note = document.getElementById("note-input").value.trim();
-  // The note also makes every send a new file, so the Inky never skips it as already applied.
-  draft.note = `${note || "Sent from Inky Remote"} · ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC`;
-  save(draft, note ? `Inky Remote: ${note}` : "Inky Remote: queue settings");
+  const n = unsent().length;
+  // A fresh note makes every send a new file, so the Inky never skips it as already applied.
+  draft.note = `Sent from Inky Remote ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  save(draft, `Inky Remote: queue ${n} change${n === 1 ? "" : "s"}`, "Sent. The Inky picks it up on its next wake.");
 });
-document.getElementById("clear-queue").addEventListener("click", () => {
-  const btn = document.getElementById("clear-queue");
-  if (btn.dataset.armed !== "1") { btn.dataset.armed = "1"; btn.textContent = "Tap again to clear"; setTimeout(() => { btn.dataset.armed = ""; btn.textContent = "Clear the queue"; }, 4000); return; }
-  btn.dataset.armed = ""; btn.textContent = "Clear the queue";
-  save({ note: "Queue cleared from Inky Remote" }, "Inky Remote: clear queue");
+document.getElementById("clear-queue").addEventListener("click", e => {
+  const b = e.currentTarget;
+  if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Tap again to clear"; setTimeout(() => { b.dataset.armed = ""; b.textContent = "Clear everything queued"; }, 4000); return; }
+  b.dataset.armed = ""; b.textContent = "Clear everything queued";
+  save({ note: "Queue cleared from Inky Remote" }, "Inky Remote: clear queue", "Queue cleared.");
 });
 document.getElementById("token-save").addEventListener("click", () => {
   const v = document.getElementById("token-input").value.trim();
   if (!v) { toast("Paste the token first.", "err"); return; }
   token = v;
-  try { localStorage.setItem(TOKEN_KEY, v); } catch (e) { toast("This browser won't remember the token; it'll work until you close the page.", "err"); }
-  document.getElementById("token-card").hidden = true;
-  document.getElementById("forget-token").hidden = false;
+  try { localStorage.setItem(TOKEN_KEY, v); } catch (e) { toast("This browser won't keep the token after you close the page.", "err"); }
   document.getElementById("token-input").value = "";
   load();
 });
 document.getElementById("forget-token").addEventListener("click", () => {
   try { localStorage.removeItem(TOKEN_KEY); } catch (e) {}
-  token = null;
-  document.getElementById("token-card").hidden = false;
-  document.getElementById("forget-token").hidden = true;
-  toast("Token removed from this browser.");
+  token = null; render(); toast("Token removed from this browser.");
 });
 
 async function load() {
-  document.getElementById("token-card").hidden = !!token;
-  document.getElementById("forget-token").hidden = !token;
   try {
-    const [q, s] = await Promise.all([getFile(QUEUE_PATH), getFile(SNAP_PATH)]);
+    const [q, s] = await Promise.all([getQueue(), getRaw("remote/inky_snapshot.json")]);
     queueSha = q ? q.sha : null;
-    try { queued = q ? JSON.parse(q.text) : {}; } catch (e) { queued = {}; toast("The queued file isn't valid JSON; sending will replace it.", "err"); }
-    snap = s ? JSON.parse(s.text) : null;
+    try { queued = q ? JSON.parse(q.text) : {}; } catch (e) { queued = {}; toast("The queued file was broken; sending will replace it.", "err"); }
+    snap = s ? JSON.parse(s) : null;
+    draft = JSON.parse(JSON.stringify(queued));
+    if (!snap) toast("No snapshot of the Inky's settings yet, so only Display is shown.", "err");
   } catch (e) {
+    document.getElementById("status").textContent = e.message;
     toast(e.message, "err");
   }
-  draft = JSON.parse(JSON.stringify(queued));
   render();
 }
+render();
 load();
 </script>
 </body>
