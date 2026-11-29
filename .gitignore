@@ -176,3 +176,4 @@ mock_display_output/
 # Runtime battery/uptime state (device-specific)
 src/config/uptime.json
 src/config/cycle_timing.csv
+src/config/bird_cam_ai_cache/

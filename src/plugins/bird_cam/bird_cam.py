@@ -7,6 +7,8 @@ import replicate
 import requests
 import logging
 import base64
+import hashlib
+import json
 import time
 import re
 import os
@@ -16,6 +18,53 @@ logger = logging.getLogger(__name__)
 THEMES = ['field_notes', 'night_watch', 'minimal', 'pokemon']
 
 _MAX_AI_INPUT_SIZE = (768, 768)
+
+# Styled results kept on disk (survives Witty Pi power cycles) so the same photo with the
+# same AI settings is never sent to Replicate twice.
+AI_CACHE_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "config", "bird_cam_ai_cache")
+_AI_CACHE_MAX_ENTRIES = 20
+
+
+def _ai_cache_key(img_bytes, **params):
+    h = hashlib.sha256(img_bytes)
+    h.update(json.dumps(params, sort_keys=True, default=str).encode())
+    return h.hexdigest()
+
+
+def _ai_cache_load(key, cache_dir=None):
+    path = os.path.join(cache_dir or AI_CACHE_DIR, key)
+    try:
+        with open(path + ".json", encoding="utf-8") as f:
+            mime = json.load(f)["mime"]
+        with open(path + ".img", "rb") as f:
+            data = f.read()
+    except (OSError, ValueError, KeyError):
+        return None
+    os.utime(path + ".img")  # mark as recently used
+    return data, mime
+
+
+def _ai_cache_save(key, data, mime, cache_dir=None):
+    cache_dir = cache_dir or AI_CACHE_DIR
+    try:
+        os.makedirs(cache_dir, exist_ok=True)
+        path = os.path.join(cache_dir, key)
+        with open(path + ".img", "wb") as f:
+            f.write(data)
+        with open(path + ".json", "w", encoding="utf-8") as f:
+            json.dump({"mime": mime}, f)
+        images = sorted(
+            (e for e in os.scandir(cache_dir) if e.name.endswith(".img")),
+            key=lambda e: e.stat().st_mtime, reverse=True,
+        )
+        for old in images[_AI_CACHE_MAX_ENTRIES:]:
+            for ext in (".img", ".json"):
+                try:
+                    os.remove(old.path[:-4] + ext)
+                except OSError:
+                    pass
+    except OSError as e:
+        logger.warning("BirdCam AI: could not write cache: %s", e)
 
 
 def _resize_image_bytes(img_bytes, max_size, output_format=None, flatten_alpha=False, jpeg_quality=85):
@@ -194,13 +243,25 @@ class BirdCam(BasePlugin):
                         "Do not alter its position or features. "
                         "Remove the background and make it white."
                     ) if theme == 'pokemon' else None
-                    img_bytes, mime = BirdCam.apply_ai_style(
-                        api_key, img_bytes_raw, ai_style,
-                        bird_name=latest_bird, output_size=dimensions,
-                        ai_model=ai_model, prompt_suffix=ai_prompt_suffix,
-                        base_prompt=pokemon_prompt, quality=ai_quality,
+                    prompt = BirdCam.build_ai_prompt(ai_style, ai_prompt_suffix, pokemon_prompt)
+                    cache_key = _ai_cache_key(
+                        img_bytes_raw, model=ai_model, prompt=prompt,
+                        quality=ai_quality if ai_model == "gpt-image-2" else None,
+                        size=list(dimensions),
                     )
-                    logger.info("BirdCam: AI styling completed in %.2fs", time.monotonic() - started_at)
+                    cached = _ai_cache_load(cache_key)
+                    if cached:
+                        img_bytes, mime = cached
+                        logger.info("BirdCam AI: same photo and settings as before (%s); reusing cached result, no Replicate call", filename)
+                    else:
+                        img_bytes, mime = BirdCam.apply_ai_style(
+                            api_key, img_bytes_raw, ai_style,
+                            bird_name=latest_bird, output_size=dimensions,
+                            ai_model=ai_model, prompt_suffix=ai_prompt_suffix,
+                            base_prompt=pokemon_prompt, quality=ai_quality,
+                        )
+                        _ai_cache_save(cache_key, img_bytes, mime)
+                        logger.info("BirdCam: AI styling completed in %.2fs", time.monotonic() - started_at)
                     img_b64 = f"data:{mime};base64,{base64.b64encode(img_bytes).decode()}"
                 except Exception as e:
                     logger.error(f"AI image enhancement failed: {e}")
@@ -250,13 +311,7 @@ class BirdCam(BasePlugin):
         return self.render_image(dimensions, "bird_cam.html", "bird_cam.css", template_params)
 
     @staticmethod
-    def apply_ai_style(api_key, img_bytes, style, bird_name=None, output_size=None, ai_model="flux-2-pro", prompt_suffix="", base_prompt=None, quality="medium"):
-        logger.info("BirdCam AI: starting model=%s style=%s quality=%s bird=%s input_bytes=%s", ai_model, style, quality, bird_name, len(img_bytes))
-
-        prepared_bytes, _ = _resize_image_bytes(img_bytes, _MAX_AI_INPUT_SIZE, output_format="JPEG", jpeg_quality=90)
-
-        buf = BytesIO(prepared_bytes)
-        buf.name = "bird.jpg"
+    def build_ai_prompt(style, prompt_suffix="", base_prompt=None):
         bg_instruction = "Change the background to blank white #FFFFFF"
         prompt = base_prompt or (
             f"Draw the bird exactly as is but in the style of {style}. "
@@ -267,6 +322,17 @@ class BirdCam(BasePlugin):
         )
         if prompt_suffix:
             prompt = f"{prompt} {prompt_suffix}"
+        return prompt
+
+    @staticmethod
+    def apply_ai_style(api_key, img_bytes, style, bird_name=None, output_size=None, ai_model="flux-2-pro", prompt_suffix="", base_prompt=None, quality="medium"):
+        logger.info("BirdCam AI: starting model=%s style=%s quality=%s bird=%s input_bytes=%s", ai_model, style, quality, bird_name, len(img_bytes))
+
+        prepared_bytes, _ = _resize_image_bytes(img_bytes, _MAX_AI_INPUT_SIZE, output_format="JPEG", jpeg_quality=90)
+
+        buf = BytesIO(prepared_bytes)
+        buf.name = "bird.jpg"
+        prompt = BirdCam.build_ai_prompt(style, prompt_suffix, base_prompt)
         client = replicate.Client(api_token=api_key)
         if ai_model == "flux-kontext-pro":
             target = output_size or _MAX_AI_INPUT_SIZE
