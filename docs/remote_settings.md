@@ -31,13 +31,15 @@ git add remote/inky_snapshot.json && git commit -m "Inky snapshot" && git push
   "device":    {"plugin_cycle_interval_seconds": 1800, "image_settings": {"contrast": 1.2}},
   "playlists": [{"name": "Bird Feeder", "wittypi_cycle_minutes": 30}],
   "plugins":   [{"playlist": "Bird Feeder", "instance": "Bird Cam",
-                 "settings": {"ai_model": "gpt-image-2", "ai_prompt_suffix": null}}]
+                 "settings": {"ai_model": "gpt-image-2", "ai_prompt_suffix": null}}],
+  "mounts":    {"010": "Bird Feeder"}
 }
 ```
 
 - Every section is optional. `device` dicts are merged key by key; `playlist_config` and `refresh_info` can't be set.
 - `playlists` accepts `start_time`, `end_time` and the `wittypi_*` fields. If the mounted playlist's fields change, its Witty Pi schedule is rebuilt.
 - `plugins` matches the playlist name and the instance name shown in the UI. `null` removes a setting.
+- `mounts` maps a magnet pattern to a playlist, e.g. `{"010": "BirdCam", "101": null}`. The bits are A0A1A2 and `0` means a magnet is present (the same as the playlist page). `null` unassigns; `111` (no magnets) can't be assigned. A playlist moves off any other mount it was on. Mount changes take effect from the wake *after* the one that downloads them, since the Inky reads its mount first.
 - **Applied once per version of the file.** Unchanged file means nothing happens, even if you changed the same setting in the web UI since. To push the same values again, edit `note`.
 - Changes made through it apply on the same wake. Results (what changed, what was skipped) are in `src/config/remote_settings_state.json` on the Pi and in the service log (`Remote settings:` lines).
 - No network, a missing file or bad JSON: nothing is changed and the wake carries on normally.

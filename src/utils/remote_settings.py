@@ -13,9 +13,13 @@ File format (every section is optional):
   "device":    {"plugin_cycle_interval_seconds": 1800, "image_settings": {"contrast": 1.2}},
   "playlists": [{"name": "Bird Feeder", "wittypi_cycle_minutes": 30}],
   "plugins":   [{"playlist": "Bird Feeder", "instance": "Bird Cam",
-                 "settings": {"ai_model": "gpt-image-2", "ai_prompt_suffix": null}}]
+                 "settings": {"ai_model": "gpt-image-2", "ai_prompt_suffix": null}}],
+  "mounts":    {"010": "Bird Feeder", "101": null}
 }
 "device" dicts are merged key by key. In "plugins" settings, null removes the key.
+"mounts" keys are the reed bits in A0A1A2 order, 0 = magnet present (as the playlist page
+saves them); null unassigns. Like the playlist page, a playlist sits on one mount at most.
+Mount changes take effect from the next wake, since this wake already read its mount.
 """
 import copy
 import hashlib
@@ -129,6 +133,31 @@ def apply(device_config, data):
                 changes.append(f"{label}: {instance.settings.get(key)!r} -> {value!r}")
                 instance.settings[key] = copy.deepcopy(value)
 
+    mounts = data.get("mounts") or {}
+    if mounts:
+        from utils.mount_detection import is_valid_mount_assignment  # local: the CLI runs without src/ on the path
+        cfg = device_config.config.setdefault("mount_startup_playlists", {"enabled": True})
+        mapping = cfg.setdefault("state_to_playlist", {})
+        for bits, name in mounts.items():
+            if not is_valid_mount_assignment(bits):
+                problems.append(f"mount {bits!r} is not a valid magnet pattern")
+                continue
+            if name is None:
+                if bits in mapping:
+                    changes.append(f"mount[{bits}]: {mapping[bits]!r} -> unassigned")
+                    del mapping[bits]
+                continue
+            if not manager.get_playlist(name):
+                problems.append(f"mount {bits}: playlist {name!r} not found")
+                continue
+            for other, val in list(mapping.items()):
+                if val == name and other != bits:
+                    changes.append(f"mount[{other}]: {name!r} -> unassigned (moved to {bits})")
+                    del mapping[other]
+            if mapping.get(bits) != name:
+                changes.append(f"mount[{bits}]: {mapping.get(bits)!r} -> {name!r}")
+                mapping[bits] = name
+
     if changes:
         device_config.write_config()
     return changes, problems, changed_playlists
@@ -163,6 +192,10 @@ def snapshot(config):
         "device": {k: config.get(k) for k in SNAPSHOT_DEVICE_KEYS},
         "mounted_playlists": sorted({v.get("playlist_name") if isinstance(v, dict) else v
                                      for v in mounts.values()} - {None}),
+        "mounts": {bits: (v.get("playlist_name") if isinstance(v, dict) else v)
+                   for bits, v in sorted(mounts.items())},
+        "playlist_plugin_counts": {pl.get("name"): len(pl.get("plugins", []))
+                                   for pl in (config.get("playlist_config") or {}).get("playlists", [])},
         "playlists": playlists,
         "plugins": plugins,
     }
