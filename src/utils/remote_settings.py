@@ -224,8 +224,8 @@ def check_and_apply(device_config, url=None, state_file=STATE_FILE):
 if __name__ == "__main__":
     # On the Pi: sudo python3 src/utils/remote_settings.py snapshot > remote/inky_snapshot.json
     import sys
-    if sys.argv[1:] != ["snapshot"]:
-        sys.exit("usage: remote_settings.py snapshot [< device.json]")
-    path = os.path.join(os.path.dirname(__file__), "..", "config", "device.json")
-    with (sys.stdin if not sys.stdin.isatty() else open(path, encoding="utf-8")) as f:
+    if not sys.argv[1:] or sys.argv[1] != "snapshot" or len(sys.argv) > 3:
+        sys.exit("usage: remote_settings.py snapshot [path/to/device.json]")
+    path = sys.argv[2] if len(sys.argv) == 3 else os.path.join(os.path.dirname(__file__), "..", "config", "device.json")
+    with open(path, encoding="utf-8") as f:
         print(json.dumps(snapshot(json.load(f)), indent=2))
