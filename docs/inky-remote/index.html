@@ -42,7 +42,7 @@ body {
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
 }
-main { max-width: 560px; margin: 0 auto; display: grid; gap: 20px; padding-block: 20px; }
+main { max-width: 560px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; padding-block: 20px; }
 header { display: grid; gap: 6px; }
 h1 { font-size: 1.6rem; line-height: 1.15; margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
 h2 { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0 0 8px; }
@@ -54,7 +54,7 @@ p { margin: 0; }
 .pill.queued { background: var(--queued); color: var(--queued-ink); border-color: transparent; }
 .pill.pending { background: var(--pending); color: var(--pending-ink); border-color: transparent; }
 .pill.bad { color: var(--bad); border-color: var(--bad); }
-section.group { background: var(--card); border: 1px solid var(--rule); border-radius: 10px; padding: 14px 16px; display: grid; gap: 4px; }
+section.group, details.group { background: var(--card); border: 1px solid var(--rule); border-radius: 10px; padding: 14px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; }
 .group-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
 .group-head .sub { font-family: var(--font-data); font-size: 0.75rem; color: var(--muted); }
 .field { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding-block: 10px; border-top: 1px solid var(--rule); }
@@ -283,9 +283,12 @@ const el = (tag, attrs = {}, ...kids) => {
   for (const k of kids) if (k) n.append(k);
   return n;
 };
-const describe = v => {
+const describe = (v, def) => {
   v = norm(v);
-  if (v === null) return "off / not set";
+  if (v === null) return def && def.type === "select" ? "not set" : "off / not set";
+  if (def && def.type === "flag") return v === "true" ? "on" : String(v);
+  const opt = def && def.options && def.options.find(o => o[0] === v);
+  if (opt) return opt[1];
   if (v === true) return "on"; if (v === false) return "off";
   return typeof v === "string" && v === "" ? "(empty)" : String(v);
 };
@@ -357,7 +360,7 @@ function fieldRow(def, ref, onChange) {
     if (d !== UNSET) chips.append(el("button", { class: "undo", type: "button", text: "undo", "aria-label": `Undo ${def.label}`, onclick: () => {
       writeTo(draft, ref, UNSET); render();
     } }));
-    now.textContent = snap ? `On the Inky: ${current(ref) === UNSET ? "unknown" : describe(current(ref))}` : "";
+    now.textContent = snap ? `On the Inky: ${current(ref) === UNSET ? "unknown" : describe(current(ref), def)}` : "";
   };
   chipUpdaters.push(update);
   update();
