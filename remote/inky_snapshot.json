@@ -1,0 +1,81 @@
+{
+  "taken_at": "2026-11-29T20:32:05+00:00",
+  "device": {
+    "orientation": "horizontal",
+    "timezone": "America/New_York",
+    "image_settings": {
+      "saturation": 1.5,
+      "brightness": 0.8,
+      "sharpness": 1.5,
+      "contrast": 1.5
+    }
+  },
+  "mounted_playlists": [
+    "BirdCam",
+    "Weather"
+  ],
+  "playlists": [
+    {
+      "name": "Default",
+      "end_time": "24:00",
+      "start_time": "00:00",
+      "wittypi_cycle_minutes": 60,
+      "wittypi_enabled": false,
+      "wittypi_end_time": "24:00",
+      "wittypi_start_time": "00:00",
+      "wittypi_timezone": "UTC"
+    },
+    {
+      "name": "Weather",
+      "end_time": "24:00",
+      "start_time": "00:00",
+      "wittypi_cycle_minutes": 60,
+      "wittypi_enabled": true,
+      "wittypi_end_time": "21:00",
+      "wittypi_start_time": "06:00",
+      "wittypi_timezone": "US/Eastern"
+    },
+    {
+      "name": "Calendar",
+      "end_time": "24:00",
+      "start_time": "00:00",
+      "wittypi_cycle_minutes": 60,
+      "wittypi_enabled": true,
+      "wittypi_end_time": "05:30",
+      "wittypi_start_time": "05:00",
+      "wittypi_timezone": "US/Eastern"
+    },
+    {
+      "name": "BirdCam",
+      "end_time": "24:00",
+      "start_time": "00:00",
+      "wittypi_cycle_minutes": 30,
+      "wittypi_enabled": true,
+      "wittypi_end_time": "17:00",
+      "wittypi_start_time": "07:00",
+      "wittypi_timezone": "US/Eastern"
+    }
+  ],
+  "plugins": [
+    {
+      "playlist": "Weather",
+      "plugin_id": "weather_scenes",
+      "instance": "WeatherAutoRun",
+      "settings": {}
+    },
+    {
+      "playlist": "BirdCam",
+      "plugin_id": "bird_cam",
+      "instance": "birdcam",
+      "settings": {
+        "theme": "field_notes",
+        "visitor_mode": "most_recent",
+        "ai_enhance": "true",
+        "ai_style": "colored pencil",
+        "ai_model": "gpt-image-2",
+        "ai_quality": "low",
+        "ai_prompt_suffix": "Add a thick black outline around the bird itself in the mentioned style"
+      }
+    }
+  ]
+}
