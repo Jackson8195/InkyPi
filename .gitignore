@@ -177,3 +177,4 @@ mock_display_output/
 src/config/uptime.json
 src/config/cycle_timing.csv
 src/config/bird_cam_ai_cache/
+src/config/remote_settings_state.json

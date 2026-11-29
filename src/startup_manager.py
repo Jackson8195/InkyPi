@@ -13,6 +13,7 @@ from utils.mount_detection import MountSelector, MCP23017NotAvailable
 from utils.uptime_tracker import append_runtime, get_total_runtime
 from utils.wittypi_schedule import WittyPiScheduleGenerator
 from utils.cycle_timing import CycleTimer
+from utils import remote_settings
 
 
 class StartupManager:
@@ -270,7 +271,13 @@ class StartupManager:
             # The service no longer waits for network-online.target (so imports and
             # display setup overlap with Wi-Fi coming up); wait here instead, since
             # plugins fetch data.
-            self.wait_for_network()
+            if self.wait_for_network():
+                # Settings queued on GitHub (the web UI never runs while mounted).
+                changed_playlists = remote_settings.check_and_apply(self.device_config)
+                if playlist.name in changed_playlists:
+                    # Its Witty Pi times may have changed; force the schedule to be rebuilt.
+                    self._clear_scheduled_playlist_metadata()
+                    self.setup_wittypi_schedule(playlist)
             self.timer.mark("network_ready")
 
             # Run the playlist
