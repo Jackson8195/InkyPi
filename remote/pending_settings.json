@@ -1,3 +1,15 @@
 {
-  "note": "Queued settings for the mounted Inky. Edit, commit and push to my-edits; applied on the next wake. Public repo: no secrets here."
+  "note": "Sent from Inky Remote 2026-11-29 20:53 UTC",
+  "plugins": [
+    {
+      "playlist": "BirdCam",
+      "instance": "birdcam",
+      "settings": {
+        "filterMode": "specific",
+        "bird_filter[]": [
+          "Red-bellied Woodpecker"
+        ]
+      }
+    }
+  ]
 }
