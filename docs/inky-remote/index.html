@@ -690,7 +690,7 @@ function render() {
 }
 function cleanDoc(doc) {
   const out = { note: doc.note || "" };
-  for (const k of ["device", "playlists", "plugins"]) if (doc[k]) out[k] = doc[k];
+  for (const k of ["device", "playlists", "plugins", "mounts"]) if (doc[k]) out[k] = doc[k];
   return out;
 }
 
