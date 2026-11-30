@@ -1,5 +1,5 @@
 {
-  "note": "Sent from Inky Remote 2026-11-30 00:08 UTC",
+  "note": "Sent from Inky Remote 2026-11-30 00:26 UTC",
   "plugins": [
     {
       "playlist": "BirdCam",
@@ -9,5 +9,9 @@
         "bird_filter[]": []
       }
     }
-  ]
+  ],
+  "mounts": {
+    "010": null,
+    "011": "Weather"
+  }
 }
