@@ -329,7 +329,7 @@ function show(ref, v) {
   return v === "" ? "Empty" : String(v);
 }
 function where(ref) {
-  if (ref.kind === "mount") return "Mounts · takes effect from the following wake";
+  if (ref.kind === "mount") return "Mounts";
   if (ref.kind === "device") return "Display";
   if (ref.kind === "playlist") return ref.name;
   return `${ref.playlist} · ${ref.instance}`;
@@ -526,7 +526,7 @@ function mountsPanel() {
       assignMount(bits, name);
     } }));
   return [
-    section("Mounts", rows, "● is a magnet, read left to right as A0, A1, A2, the same as the Inky's playlist page. The Inky reads its mount before downloading changes, so mount changes take effect from the wake after."),
+    section("Mounts", rows, "● is a magnet, read left to right as A0, A1, A2, the same as the Inky's playlist page. A change to the mount the Inky is in takes effect on the wake that downloads it."),
     section("Add a mount", [add]),
   ];
 }

@@ -129,6 +129,10 @@ class StartupManager:
             self.logger.info(f"Witty Pi schedule still valid for {current_playlist_name}")
     
 
+    def _mount_mapping(self):
+        cfg = self.device_config.get_config("mount_startup_playlists", default=None) or {}
+        return dict(cfg.get("state_to_playlist") or {})
+
     def _detect_via_mount(self, mount_selector_config):
         """Detect startup playlist via reed switch mount selector."""
         try:
@@ -140,6 +144,7 @@ class StartupManager:
             elif detection.playlist_name:
                 return {
                     "playlist_name": detection.playlist_name,
+                    "mount_bits": detection.state_bits,
                     "wait_seconds": int(mount_selector_config.get("wait_seconds", 120)),
                     "shutdown_after_refresh": True,
                 }
@@ -274,6 +279,24 @@ class StartupManager:
             if self.wait_for_network():
                 # Settings queued on GitHub (the web UI never runs while mounted).
                 changed_playlists = remote_settings.check_and_apply(self.device_config)
+                bits = startup_config.get("mount_bits")
+                if bits:
+                    # The update may have reassigned this mount: run what is on it now.
+                    new_name = self._mount_mapping().get(bits)
+                    if new_name != playlist_name:
+                        self.logger.info("Remote settings moved this mount from '%s' to '%s'",
+                                         playlist_name, new_name)
+                        if not new_name:
+                            # Same as booting on an unassigned mount: stay on with the web UI.
+                            WittyPiScheduleGenerator.remove_schedule()
+                            self._clear_scheduled_playlist_metadata()
+                            return
+                        playlist_name = new_name
+                        playlist = playlist_manager.get_playlist(playlist_name)
+                        if not playlist or not getattr(playlist, "plugins", None):
+                            self.logger.error("Startup playlist '%s' is missing or has no plugins", playlist_name)
+                            return
+                        self.setup_wittypi_schedule(playlist)
                 if playlist.name in changed_playlists:
                     # Its Witty Pi times may have changed; force the schedule to be rebuilt.
                     self._clear_scheduled_playlist_metadata()
