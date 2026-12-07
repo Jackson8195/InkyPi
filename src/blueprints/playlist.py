@@ -12,6 +12,28 @@ from utils.app_utils import resolve_path, handle_request_files, parse_form
 logger = logging.getLogger(__name__)
 playlist_bp = Blueprint("playlist", __name__)
 
+
+def requested_mounts(data):
+    """Magnet patterns to assign: `mount_bits_list` (any number of mounts) or the
+    older single `mount_bits`. Invalid patterns and "111" (no mount) are dropped."""
+    bits_list = data.get("mount_bits_list")
+    if bits_list is None:
+        bits_list = [data.get("mount_bits")]
+    out = []
+    for bits in bits_list or []:
+        if is_valid_mount_assignment(bits) and bits not in out:
+            out.append(bits)
+    return out
+
+
+def mount_config(device_config):
+    cfg = device_config.get_config("mount_startup_playlists", default={}) or {}
+    if not cfg:
+        cfg = {"enabled": True}
+    cfg.setdefault("state_to_playlist", {})
+    return cfg
+
+
 @playlist_bp.route('/add_plugin', methods=['POST'])
 def add_plugin():
     device_config = current_app.config['DEVICE_CONFIG']
@@ -121,17 +143,13 @@ def create_playlist():
         if not result:
             return jsonify({"error": "Failed to create playlist"}), 500
 
-        # Optional: assign this playlist to a mount state based on 3 reed switches
-        # Only add to mapping if state_bits is a valid mount assignment (not "111" = all open)
-        mount_bits = data.get("mount_bits")
-        if is_valid_mount_assignment(mount_bits):
-            cfg = device_config.get_config("mount_startup_playlists", default={})
-            # Initialize if missing
-            if not cfg:
-                cfg = {"enabled": True, "state_to_playlist": {}}
-            elif "state_to_playlist" not in cfg:
-                cfg["state_to_playlist"] = {}
-            cfg["state_to_playlist"][mount_bits] = playlist_name
+        # Optional: assign this playlist to mounts (magnet patterns on the 3 reed switches).
+        # A playlist can be on several mounts; each magnet pattern maps to one playlist.
+        mounts = requested_mounts(data)
+        if mounts:
+            cfg = mount_config(device_config)
+            for bits in mounts:
+                cfg["state_to_playlist"][bits] = playlist_name
             device_config.update_value("mount_startup_playlists", cfg, write=True)
 
         # save changes to device config file
@@ -186,27 +204,14 @@ def update_playlist(playlist_name):
     if not result:
         return jsonify({"error": "Failed to update playlist"}), 500
     
-    # Optional: update mount mapping for this playlist
-    # Only add to mapping if state_bits is a valid mount assignment (not "111" = all open)
-    mount_bits = data.get("mount_bits")
-    cfg = device_config.get_config("mount_startup_playlists", default={})
-    if not cfg:
-        cfg = {"enabled": True, "state_to_playlist": {}}
-    elif "state_to_playlist" not in cfg:
-        cfg["state_to_playlist"] = {}
-    
-    # Remove any previous mapping pointing to the old playlist name
-    try:
-        for key, val in list(cfg["state_to_playlist"].items()):
-            if val == playlist_name:
-                del cfg["state_to_playlist"][key]
-    except Exception:
-        pass
-    
-    # Add new mapping only if state_bits is a valid mount assignment
-    if is_valid_mount_assignment(mount_bits):
-        cfg["state_to_playlist"][mount_bits] = new_name
-    
+    cfg = mount_config(device_config)
+    # Replace this playlist's mounts with the ones sent (under its new name).
+    for key, val in list(cfg["state_to_playlist"].items()):
+        if val == playlist_name:
+            del cfg["state_to_playlist"][key]
+    for bits in requested_mounts(data):
+        cfg["state_to_playlist"][bits] = new_name
+
     device_config.update_value("mount_startup_playlists", cfg, write=True)
     device_config.write_config()
     

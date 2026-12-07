@@ -470,8 +470,7 @@ const mountedNames = () => {
 };
 const playlistNames = () => ((snap && snap.playlists) || []).map(p => p.name);
 function assignMount(bits, name) {
-  // Like the Inky's playlist page: a playlist sits on one mount at most.
-  if (name) for (const other of mountBitsList()) if (other !== bits && mountOf(other) === name) setQuiet(mountRef(other), null);
+  // A playlist can be on several mounts; each mount runs one playlist.
   setQuiet(mountRef(bits), name || null);
   render();
 }

@@ -105,19 +105,19 @@ def test_snapshot_keeps_only_whitelisted_values():
     assert snap["plugins"][1]["settings"] == {}
 
 
-def test_mounts_assign_move_and_unassign(tmp_path):
+def test_mounts_assign_share_and_unassign(tmp_path):
     cfg = FakeConfig()
     cfg.playlist_manager = PlaylistManager.from_dict({"playlists": [
         {"name": n, "start_time": "00:00", "end_time": "24:00", "plugins": []} for n in ("BirdCam", "Weather", "Calendar")]})
     cfg.config["mount_startup_playlists"] = {"enabled": True, "state_to_playlist": {"011": "BirdCam", "101": "Weather"}}
     _run(cfg, json.dumps({"mounts": {
-        "110": "BirdCam",      # moves BirdCam off 011
+        "110": "BirdCam",      # BirdCam is now on two mounts
         "101": None,           # unassigns Weather
         "001": "Calendar",
         "111": "Calendar",     # reserved for "out of the mount"
         "010": "Nope",
     }}), tmp_path / "s.json")
-    assert cfg.config["mount_startup_playlists"]["state_to_playlist"] == {"110": "BirdCam", "001": "Calendar"}
+    assert cfg.config["mount_startup_playlists"]["state_to_playlist"] == {"011": "BirdCam", "110": "BirdCam", "001": "Calendar"}
     problems = json.loads((tmp_path / "s.json").read_text())["problems"]
     assert any("'111'" in p for p in problems) and any("Nope" in p for p in problems)
 

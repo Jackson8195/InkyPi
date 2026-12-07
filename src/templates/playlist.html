@@ -94,7 +94,7 @@
 
             // Reset mount assignment (disabled by default for new playlists)
             document.getElementById("mount_assignment_enabled").checked = false;
-            setMountSelector("111"); // All unchecked
+            setMountRows([], "");
             updateMountSelectorVisibility();
 
             document.getElementById("saveButton").setAttribute("onclick", "createPlaylist()");
@@ -118,10 +118,9 @@
             updateWittyPiFieldsVisibility();
 
             // Prefill mount selector from mapping
-            const bits = getBitsForPlaylist(playlistName);
-            const hasMountAssignment = bits && bits !== "111"; // "111" means no mount
-            document.getElementById("mount_assignment_enabled").checked = hasMountAssignment;
-            setMountSelector(bits);
+            const mounts = getMountsForPlaylist(playlistName);
+            document.getElementById("mount_assignment_enabled").checked = mounts.length > 0;
+            setMountRows(mounts, playlistName);
             updateMountSelectorVisibility();
 
             document.getElementById("saveButton").setAttribute("onclick", "updatePlaylist()");
@@ -177,17 +176,14 @@
             let wittypiTimezone = document.getElementById("wittypi_timezone").value;
             let mountAssignmentEnabled = document.getElementById("mount_assignment_enabled").checked;
 
-            // Validate mount assignment
-            if (mountAssignmentEnabled) {
-                const bits = getMountBits();
-                if (bits === "111") {
-                    showResponseModal('failure', 'Error! At least one magnet location must be selected when mount assignment is enabled.');
-                    return;
-                }
+            const mountProblem = mountAssignmentEnabled ? checkMountRows() : null;
+            if (mountProblem) {
+                showResponseModal('failure', `Error! ${mountProblem}`);
+                return;
             }
 
             try {
-                const mountBits = mountAssignmentEnabled ? getMountBits() : "111"; // "111" = no mount assignment
+                const mountBitsList = mountAssignmentEnabled ? getMountRows() : [];
                 const response = await fetch("{{ url_for('playlist.create_playlist') }}", {
                     method: "POST",
                     headers: {
@@ -202,7 +198,7 @@
                         wittypi_end_time: wittypiEndTime,
                         wittypi_cycle_minutes: wittypiCycleMinutes,
                         wittypi_timezone: wittypiTimezone,
-                        mount_bits: mountBits
+                        mount_bits_list: mountBitsList
                     })
                 });
 
@@ -232,17 +228,14 @@
             let wittypiTimezone = document.getElementById("wittypi_timezone").value;
             let mountAssignmentEnabled = document.getElementById("mount_assignment_enabled").checked;
 
-            // Validate mount assignment
-            if (mountAssignmentEnabled) {
-                const bits = getMountBits();
-                if (bits === "111") {
-                    showResponseModal('failure', 'Error! At least one magnet location must be selected when mount assignment is enabled.');
-                    return;
-                }
+            const mountProblem = mountAssignmentEnabled ? checkMountRows() : null;
+            if (mountProblem) {
+                showResponseModal('failure', `Error! ${mountProblem}`);
+                return;
             }
 
             try {
-                const mountBits = mountAssignmentEnabled ? getMountBits() : "111"; // "111" = no mount assignment
+                const mountBitsList = mountAssignmentEnabled ? getMountRows() : [];
                 const response = await fetch("{{ url_for('playlist.update_playlist', playlist_name='') }}" + oldName, {
                     method: "PUT",
                     headers: {
@@ -257,7 +250,7 @@
                         wittypi_end_time: wittypiEndTime,
                         wittypi_cycle_minutes: wittypiCycleMinutes,
                         wittypi_timezone: wittypiTimezone,
-                        mount_bits: mountBits
+                        mount_bits_list: mountBitsList
                     })
                 });
 
@@ -466,22 +459,10 @@
                 
                 <div id="mount_selector_container" class="hidden">
                     <div class="form-group">
-                        <label class="form-label">Magnet Locations (select at least one):</label>
-                        <div class="radio-group">
-                            <label class="form-label">
-                                <input type="checkbox" id="mount_a0" name="mount_a0">
-                                <span>GPIO A0 — magnet present</span>
-                            </label>
-                            <label class="form-label">
-                                <input type="checkbox" id="mount_a1" name="mount_a1">
-                                <span>GPIO A1 — magnet present</span>
-                            </label>
-                            <label class="form-label">
-                                <input type="checkbox" id="mount_a2" name="mount_a2">
-                                <span>GPIO A2 — magnet present</span>
-                            </label>
-                            <div class="form-help">Left→right order is A0, A1, A2. Checked = magnet present. Saves bits in A0A1A2 order.</div>
-                        </div>
+                        <label class="form-label">Mounts (tick where each mount has magnets):</label>
+                        <div id="mount_rows"></div>
+                        <button type="button" class="action-button compact" onclick="addMountRow('111')">Add another mount</button>
+                        <div class="form-help">Left→right order is A0, A1, A2. Checked = magnet present. A playlist can be on several mounts; a mount runs one playlist, so picking a mount another playlist uses moves it here.</div>
                     </div>
                 </div>
             </form>
@@ -496,28 +477,77 @@
     {% include 'response_modal.html' %}
 
     <script>
-        // Helpers to map bits<->UI and lookup existing mapping
-        function getBitsForPlaylist(name) {
-            // STATE_TO_PLAYLIST maps bits->playlist; invert lookup
-            for (const [bits, pl] of Object.entries(STATE_TO_PLAYLIST)) {
-                if (pl === name) return bits;
-            }
-            return "";
+        // Mount rows: each is 3 checkboxes (A0, A1, A2); checked = magnet present = bit "0".
+        let mountEditingPlaylist = "";
+
+        function getMountsForPlaylist(name) {
+            return Object.entries(STATE_TO_PLAYLIST).filter(([, pl]) => pl === name).map(([bits]) => bits).sort();
         }
 
-        function setMountSelector(bits) {
-            // bits like "010"; index 0=A0,1=A1,2=A2; '0' => checked
-            const b = (bits && bits.length === 3) ? bits : "111"; // default all open
-            document.getElementById("mount_a0").checked = (b[0] === "0");
-            document.getElementById("mount_a1").checked = (b[1] === "0");
-            document.getElementById("mount_a2").checked = (b[2] === "0");
+        function setMountRows(bitsList, playlistName) {
+            mountEditingPlaylist = playlistName || "";
+            document.getElementById("mount_rows").replaceChildren();
+            (bitsList.length ? bitsList : ["111"]).forEach(addMountRow);
         }
 
-        function getMountBits() {
-            const a0 = document.getElementById("mount_a0").checked ? "0" : "1";
-            const a1 = document.getElementById("mount_a1").checked ? "0" : "1";
-            const a2 = document.getElementById("mount_a2").checked ? "0" : "1";
-            return a0 + a1 + a2;
+        function addMountRow(bits) {
+            const row = document.createElement("div");
+            row.className = "mount-row";
+            row.style.cssText = "display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:6px 0";
+            ["A0", "A1", "A2"].forEach((label, i) => {
+                const lab = document.createElement("label");
+                lab.className = "form-label";
+                lab.style.margin = "0";
+                const box = document.createElement("input");
+                box.type = "checkbox";
+                box.checked = bits[i] === "0";
+                box.onchange = refreshMountNotes;
+                lab.append(box, ` ${label}`);
+                row.append(lab);
+            });
+            const remove = document.createElement("button");
+            remove.type = "button";
+            remove.className = "action-button compact";
+            remove.textContent = "Remove";
+            remove.onclick = () => {
+                row.remove();
+                if (!document.querySelector("#mount_rows .mount-row")) addMountRow("111");
+                refreshMountNotes();
+            };
+            const note = document.createElement("small");
+            note.className = "mount-note";
+            note.style.flexBasis = "100%";
+            row.append(remove, note);
+            document.getElementById("mount_rows").append(row);
+            refreshMountNotes();
+        }
+
+        function rowBits(row) {
+            return [...row.querySelectorAll("input[type=checkbox]")].map(b => (b.checked ? "0" : "1")).join("");
+        }
+
+        function refreshMountNotes() {
+            document.querySelectorAll("#mount_rows .mount-row").forEach(row => {
+                const owner = STATE_TO_PLAYLIST[rowBits(row)];
+                row.querySelector(".mount-note").textContent =
+                    owner && owner !== mountEditingPlaylist ? `This mount runs ${owner} now; saving moves it to this playlist.` : "";
+            });
+        }
+
+        function getMountRows() {
+            const out = [];
+            document.querySelectorAll("#mount_rows .mount-row").forEach(row => {
+                const bits = rowBits(row);
+                if (bits !== "111" && !out.includes(bits)) out.push(bits);
+            });
+            return out;
+        }
+
+        function checkMountRows() {
+            const rows = [...document.querySelectorAll("#mount_rows .mount-row")].map(rowBits);
+            if (rows.some(b => b === "111")) return "Each mount needs at least one magnet location (or remove the empty one).";
+            if (new Set(rows).size !== rows.length) return "The same mount is listed twice.";
+            return null;
         }
     </script>
 </body>

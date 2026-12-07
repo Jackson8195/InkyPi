@@ -150,10 +150,7 @@ def apply(device_config, data):
             if not manager.get_playlist(name):
                 problems.append(f"mount {bits}: playlist {name!r} not found")
                 continue
-            for other, val in list(mapping.items()):
-                if val == name and other != bits:
-                    changes.append(f"mount[{other}]: {name!r} -> unassigned (moved to {bits})")
-                    del mapping[other]
+            # A playlist can be on several mounts, so other mounts keep theirs.
             if mapping.get(bits) != name:
                 changes.append(f"mount[{bits}]: {mapping.get(bits)!r} -> {name!r}")
                 mapping[bits] = name
