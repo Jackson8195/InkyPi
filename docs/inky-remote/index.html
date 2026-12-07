@@ -190,6 +190,7 @@ const OPT = {
   weatherProvider: [["OpenMeteo","Open-Meteo"],["OpenWeatherMap","OpenWeatherMap"]],
   titleSelection: [["location","Place name"],["custom","My own"]],
   weatherTimeZone: [["locationTimeZone","The forecast place's"],["localTimeZone","The Inky's"]],
+  sceneTheme: [["meadow","Meadow"],["chesapeake","Chesapeake Bay"]],
 };
 const LABELS = {
   theme: "Theme", visitor_mode: "Photo", ai_enhance: "AI styling", ai_model: "Model", ai_quality: "Quality",
@@ -198,7 +199,7 @@ const LABELS = {
   wittypi_start_time: "First wake", wittypi_end_time: "Last wake", orientation: "Orientation", timezone: "Timezone",
   saturation: "Saturation", contrast: "Contrast", sharpness: "Sharpness", brightness: "Brightness",
   units: "Units", weatherProvider: "Weather source", titleSelection: "Title", customTitle: "Title text",
-  weatherTimeZone: "Times shown in",
+  weatherTimeZone: "Times shown in", sceneTheme: "Scenery",
 };
 
 let token = null, snap = null, queued = {}, queueSha = null, draft = {}, birds = null, tab = null;
@@ -601,6 +602,7 @@ function weatherSections(inst) {
   // The plugin treats a missing source as OpenWeatherMap.
   const owm = (norm(value(r("weatherProvider"))) ?? "OpenWeatherMap") === "OpenWeatherMap";
   const rows = [
+    ...(inst.plugin_id === "weather_scenes" ? [selectRow(r("sceneTheme"), "Scenery")] : []),
     segRow(r("units"), "Units"),
     selectRow(r("weatherProvider"), "Weather source"),
   ];

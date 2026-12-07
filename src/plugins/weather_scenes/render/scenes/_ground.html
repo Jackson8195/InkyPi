@@ -1,0 +1,3 @@
+{# The theme's landscape for this scene's mood, drawn in Python by scenery.py. #}
+{% for e in ground %}<{{ e.tag }}{% for k, v in e.a %} {{ k }}="{{ v }}"{% endfor %}/>
+{% endfor %}

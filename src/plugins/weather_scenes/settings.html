@@ -15,6 +15,14 @@
 </div>
 
 <div class="form-group">
+    <label for="sceneTheme" class="form-label">Scenery:</label>
+    <select id="sceneTheme" name="sceneTheme" class="form-input">
+        <option value="meadow">Meadow</option>
+        <option value="chesapeake">Chesapeake Bay</option>
+    </select>
+</div>
+
+<div class="form-group">
     <label for="weatherProvider" class="form-label">Weather Provider:</label>
     <select id="weatherProvider" name="weatherProvider" class="form-input" onchange="updateTitleOptions(this.value)">
         <option value="OpenMeteo">Open-Meteo</option>
@@ -100,6 +108,7 @@
             document.getElementById('customTitle').value = pluginSettings.customTitle || '';
             selectedTitle = pluginSettings.titleSelection || 'location';
             weatherProvider = pluginSettings.weatherProvider || 'OpenMeteo';
+            document.getElementById('sceneTheme').value = pluginSettings.sceneTheme || 'meadow';
         } else {
             document.getElementById('units').value = 'imperial';
             document.getElementById('weatherTimeZone').value = 'locationTimeZone';

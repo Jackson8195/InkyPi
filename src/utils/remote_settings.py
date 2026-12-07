@@ -171,7 +171,7 @@ SNAPSHOT_PLUGIN_KEYS = {
                  "ai_prompt_suffix", "filterMode", "bird_filter[]", "bird_exclude[]",
                  "specific_filename"),
     # Not latitude/longitude, and not customTitle (often a place name).
-    "weather_scenes": ("units", "weatherProvider", "titleSelection", "weatherTimeZone"),
+    "weather_scenes": ("units", "weatherProvider", "titleSelection", "weatherTimeZone", "sceneTheme"),
     "weather": ("units", "weatherProvider", "titleSelection", "weatherTimeZone"),
 }
 

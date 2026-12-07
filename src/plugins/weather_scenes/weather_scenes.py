@@ -1,6 +1,7 @@
 """Weather Scenes: the weather plugin's data drawn over a poster-style scene
 that matches the current conditions (sunny, partly cloudy, cloudy, rain,
-thunderstorm, snow, clear night, cloudy night).
+thunderstorm, snow, clear night, cloudy night), above a landscape from the
+chosen theme (see scenery.py).
 
 Data fetching is inherited from the Weather plugin; everything about layout
 is computed here and drawn by render/weather_scenes.html. The design uses
@@ -23,6 +24,7 @@ import requests
 from PIL import Image, ImageFont
 
 from plugins.weather.weather import Weather, OPEN_METEO_UNIT_PARAMS, WEATHER_URL
+from plugins.weather_scenes.scenery import DEFAULT_THEME, THEMES, ground
 from utils.uptime_tracker import load_state, read_witty_status, vin_to_percent
 
 logger = logging.getLogger(__name__)
@@ -221,45 +223,6 @@ def sun_rays(cx, cy, n, radius=1000):
     return rays
 
 
-def rolling_hills():
-    s = math.sin
-    far = lambda x: 238 + 10 * s(x / 130 + 0.5) + 4 * s(x / 47)
-    mid = lambda x: 266 + 12 * s(x / 110 + 2) + 5 * s(x / 53 + 1)
-    near = lambda x: 296 + 9 * s(x / 95 + 4) + 4 * s(x / 31)
-
-    def ridge(f):
-        return [(x, f(x)) for x in range(0, 801, 8)]
-
-    def area(pts):
-        return "M" + " L".join(f"{x} {f1(y)}" for x, y in pts) + " V480 H0 Z"
-
-    def along(pts, dy):
-        return "M" + " L".join(f"{x} {f1(y + dy)}" for x, y in pts)
-
-    def tufts_on(f, step, size):
-        d, x = [], 6
-        while x < 796:
-            y, h = f(x) + 1, size + ((x * 3) % 3) * 2
-            d.append(f"M{x} {f1(y)} l-3 {f1(-h * .8)} M{x} {f1(y)} l0 {f1(-h)} M{x} {f1(y)} l3 {f1(-h * .8)}")
-            x += step + ((x * 7) % 5)
-        return " ".join(d)
-
-    trees = []
-    for x, r in ((352, 13), (380, 9), (640, 12), (664, 8)):
-        base, th = mid(x) + 3, 9
-        cy, rr = base - th - r * 0.7, r - 1.5
-        trees.append({"x": x, "r": r, "cy": f1(cy), "tx": x - 2, "ty": f1(base - th), "th": th,
-                      "shade": f"M{f1(x - rr)} {f1(cy)} A{rr} {rr} 0 0 0 {f1(x + rr)} {f1(cy)} Z"})
-    flowers = []
-    for i in range(46):
-        x = (i * 97) % 790 + 5
-        flowers.append({"x": x, "y": f1(near(x) + 6 + (i * 13) % 9), "c": "#F2C200" if i % 3 else "#fff"})
-    near_pts = ridge(near)
-    return {"far": area(ridge(far)), "mid": area(ridge(mid)), "near": area(near_pts),
-            "rim": along(near_pts, 4), "mid_tufts": tufts_on(mid, 18, 4), "tufts": tufts_on(near, 10, 6),
-            "trees": trees, "flowers": flowers}
-
-
 def streaks(count, xmul, ymul, top, lens, slant, colors=("#fff",), widths=(2.5,)):
     out = []
     for i in range(count):
@@ -279,8 +242,6 @@ def sparkle(x, y, r):
 
 def scene_geometry(scene):
     g = {}
-    if scene in ("sunny", "partly", "cloudy"):
-        g["hills"] = rolling_hills()
     if scene == "sunny":
         g["rays"] = sun_rays(470, 140, 28)
     elif scene == "partly":
@@ -337,6 +298,9 @@ class WeatherScenes(Weather):
         device_tz = pytz.timezone(device_config.get_config("timezone", default="America/New_York"))
         time_format = device_config.get_config("time_format", default="12h")
         title = settings.get("customTitle", "")
+        theme = settings.get("sceneTheme") or DEFAULT_THEME
+        if theme not in THEMES:
+            theme = DEFAULT_THEME
 
         try:
             if provider == "OpenWeatherMap":
@@ -362,7 +326,7 @@ class WeatherScenes(Weather):
         if device_config.get_config("orientation") == "vertical":
             dimensions = dimensions[::-1]
 
-        params = self.template_params(model, title, device_tz, time_format, dimensions)
+        params = self.template_params(model, title, device_tz, time_format, dimensions, theme)
         image = self.render_svg(dimensions, params)
         if image is None:
             logger.info("Falling back to Chromium rendering")
@@ -500,7 +464,7 @@ class WeatherScenes(Weather):
 
     # ── Model → template ────────────────────────────────────────────────────
 
-    def template_params(self, model, title, device_tz, time_format, dimensions):
+    def template_params(self, model, title, device_tz, time_format, dimensions, theme=DEFAULT_THEME):
         skew = getattr(self, "_clock_skew", timedelta(0))
         now = self._utc_now().astimezone(device_tz)
         system_now_local = datetime.now(device_tz).replace(tzinfo=None)
@@ -538,6 +502,7 @@ class WeatherScenes(Weather):
             "scene": scene,
             "fog": model["category"] == "fog",
             "g": scene_geometry(scene),
+            "ground": ground(theme, scene),
             "d": {
                 "title": title, "temp": model["temp"], "feels": model["feels"],
                 "hi": model["hi"], "lo": model["lo"], "cond": model["cond"],
