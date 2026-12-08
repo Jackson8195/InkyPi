@@ -217,27 +217,26 @@ def _apply_mounts(device_config, updates, changes, problems, changed_mounts):
         if shows is not None and not mount_library.find_item(config, shows):
             problems.append(f"mount {bits}: library item {shows!r} not found")
             continue
-        wake = value.get("wake") or {}
-        bad = set(wake) - {"enabled", *mount_library.WAKE_FIELDS}
-        if bad:
-            problems.append(f"mount {bits}: unknown wake fields {sorted(bad)}")
-            continue
+        wake = {k: v for k, v in (value.get("wake") or {}).items() if v is not None}
         mount = mounts.get(bits)
+        if mount is None and not shows:
+            problems.append(f"mount {bits}: a new mount needs \"shows\"")
+            continue
+        # Same checks as the Pi's Mounts page, on the wake this update would leave.
+        _, err = mount_library.clean_wake(wake, (mount or {}).get("wake"))
+        if err:
+            problems.append(f"mount {bits}: {err}")
+            continue
         if mount is None:
-            if not shows:
-                problems.append(f"mount {bits}: a new mount needs \"shows\"")
-                continue
             mount = mounts[bits] = {"name": value.get("name") or bits, "shows": shows,
-                                    "wake": {"enabled": False, "start": "06:00", "end": "22:00",
-                                             "cycle_minutes": 60, "timezone": "UTC"}}
+                                    "wake": dict(mount_library.WAKE_DEFAULTS)}
             changes.append(f"mount[{bits}]: added, showing {shows!r}")
         label = f"mount[{bits}]"
         for key in ("name", "shows"):
             if value.get(key) is not None and mount.get(key) != value[key]:
                 changes.append(f"{label}.{key}: {mount.get(key)!r} -> {value[key]!r}")
                 mount[key] = value[key]
-        _merge_settings(mount.setdefault("wake", {}), {k: v for k, v in wake.items() if v is not None},
-                        f"{label}.wake", changes)
+        _merge_settings(mount.setdefault("wake", {}), wake, f"{label}.wake", changes)
         if len(changes) != before:
             changed_mounts.add(bits)
 

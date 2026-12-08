@@ -11,6 +11,9 @@ If the file differs from the last one it applied, it merges the values into `dev
 
 https://jackson8195.github.io/InkyPi/inky-remote/ is a phone-friendly form that edits the queue for you.
 It shows the Inky's settings from `remote/inky_snapshot.json`; tapping **Send** commits the queue file.
+There's a tab for each Library item (mounted items first), a **Mounts** tab (what each mount shows, its
+wake schedule, adding and removing mounts) and **Display**. A queue written before the Library (naming
+playlists) is dropped on the next send, since the Inky already applied it.
 The first time on each phone it asks for a GitHub fine-grained token limited to this repo with
 *Contents: Read and write*. The token is kept only in that browser.
 

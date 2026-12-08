@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-title" content="Inky">
 <title>Inky Remote</title>
 <style>
-/* Layout: a phone settings screen. Tabs per mount, grouped rows (label left, control right), one big Send button. */
+/* Layout: a phone settings screen. Tabs per Library item plus Mounts, grouped rows (label left, control right), one big Send button. */
 :root {
   --bg: #f2f1ed;          /* e-ink panel white */
   --surface: #ffffff;
@@ -33,6 +33,7 @@
   }
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; } /* .section/.notice set display, which would beat the hidden attribute */
 html, body { margin: 0; }
 body {
   background: var(--bg); color: var(--ink); font: 17px/1.4 var(--font);
@@ -191,12 +192,15 @@ const OPT = {
   titleSelection: [["location","Place name"],["custom","My own"]],
   weatherTimeZone: [["locationTimeZone","The forecast place's"],["localTimeZone","The Inky's"]],
   sceneTheme: [["meadow","Meadow"],["chesapeake","Chesapeake Bay"]],
+  // Wake timezones: the list on the Inky's Mounts page.
+  timezone: ["UTC","US/Eastern","US/Central","US/Mountain","US/Pacific","Europe/London","Europe/Paris","Asia/Tokyo","Australia/Sydney"].map(z => [z, z]),
 };
 const LABELS = {
   theme: "Theme", visitor_mode: "Photo", ai_enhance: "AI styling", ai_model: "Model", ai_quality: "Quality",
   ai_style: "Style", ai_prompt_suffix: "Extra prompt", filterMode: "Birds", "bird_filter[]": "Only these birds",
-  "bird_exclude[]": "Birds to skip", wittypi_enabled: "Wake on schedule", wittypi_cycle_minutes: "Wake every",
-  wittypi_start_time: "First wake", wittypi_end_time: "Last wake", orientation: "Orientation", timezone: "Timezone",
+  "bird_exclude[]": "Birds to skip", enabled: "Wake on schedule", cycle_minutes: "Wake every",
+  start: "First wake", end: "Last wake", name: "Name", shows: "Shows", _remove: "Mount",
+  orientation: "Orientation", timezone: "Timezone",
   saturation: "Saturation", contrast: "Contrast", sharpness: "Sharpness", brightness: "Brightness",
   units: "Units", weatherProvider: "Weather source", titleSelection: "Title", customTitle: "Title text",
   weatherTimeZone: "Times shown in", sceneTheme: "Scenery",
@@ -236,30 +240,28 @@ async function getRaw(path) {
 }
 
 // ---------- queue document helpers ----------
-// ref: {kind:"device", key, sub?} | {kind:"playlist", name, key} | {kind:"plugin", playlist, instance, key}
+// ref: {kind:"device", key, sub?} | {kind:"item", name, key} (a Library item's setting)
+//    | {kind:"mount", bits, key, sub?} (sub "wake" for wake times; key "_remove" removes the mount)
 const UNSET = Symbol("unset");
+const isObj = v => v && typeof v === "object" && !Array.isArray(v);
 function readFrom(doc, ref) {
   if (!doc) return UNSET;
-  if (ref.kind === "mount") { const m = doc.mounts || {}; return ref.key in m ? m[ref.key] : UNSET; }
   if (ref.kind === "device") {
     const d = doc.device || {}, box = ref.sub ? (d[ref.sub] || {}) : d;
     return ref.key in box ? box[ref.key] : UNSET;
   }
-  if (ref.kind === "playlist") {
-    const p = (doc.playlists || []).find(p => p.name === ref.name);
-    return p && ref.key in p ? p[ref.key] : UNSET;
+  if (ref.kind === "item") {
+    const e = (doc.library || []).find(e => e.name === ref.name);
+    const s = (e && e.settings) || {};
+    return ref.key in s ? s[ref.key] : UNSET;
   }
-  const e = (doc.plugins || []).find(e => e.playlist === ref.playlist && e.instance === ref.instance);
-  const s = (e && e.settings) || {};
-  return ref.key in s ? s[ref.key] : UNSET;
+  const m = (doc.mounts || {})[ref.bits];
+  if (ref.key === "_remove") return m === null ? true : UNSET;
+  if (!isObj(m)) return UNSET;
+  const box = ref.sub ? (m[ref.sub] || {}) : m;
+  return isObj(box) && ref.key in box ? box[ref.key] : UNSET;
 }
 function writeTo(doc, ref, value) {
-  if (ref.kind === "mount") {
-    doc.mounts = doc.mounts || {};
-    if (value === UNSET) delete doc.mounts[ref.key]; else doc.mounts[ref.key] = value;
-    if (!Object.keys(doc.mounts).length) delete doc.mounts;
-    return;
-  }
   if (ref.kind === "device") {
     doc.device = doc.device || {};
     let box = doc.device;
@@ -267,22 +269,42 @@ function writeTo(doc, ref, value) {
     if (value === UNSET) delete box[ref.key]; else box[ref.key] = value;
     if (ref.sub && !Object.keys(box).length) delete doc.device[ref.sub];
     if (!Object.keys(doc.device).length) delete doc.device;
-  } else if (ref.kind === "playlist") {
-    doc.playlists = doc.playlists || [];
-    let p = doc.playlists.find(p => p.name === ref.name);
-    if (!p) { if (value === UNSET) { if (!doc.playlists.length) delete doc.playlists; return; } p = { name: ref.name }; doc.playlists.push(p); }
-    if (value === UNSET) delete p[ref.key]; else p[ref.key] = value;
-    if (Object.keys(p).length === 1) doc.playlists = doc.playlists.filter(x => x !== p);
-    if (!doc.playlists.length) delete doc.playlists;
-  } else {
-    doc.plugins = doc.plugins || [];
-    let e = doc.plugins.find(e => e.playlist === ref.playlist && e.instance === ref.instance);
-    if (!e) { if (value === UNSET) { if (!doc.plugins.length) delete doc.plugins; return; } e = { playlist: ref.playlist, instance: ref.instance, settings: {} }; doc.plugins.push(e); }
+  } else if (ref.kind === "item") {
+    doc.library = doc.library || [];
+    let e = doc.library.find(e => e.name === ref.name);
+    if (!e) { if (value === UNSET) { if (!doc.library.length) delete doc.library; return; } e = { name: ref.name, settings: {} }; doc.library.push(e); }
     e.settings = e.settings || {};
     if (value === UNSET) delete e.settings[ref.key]; else e.settings[ref.key] = value;
-    if (!Object.keys(e.settings).length) doc.plugins = doc.plugins.filter(x => x !== e);
-    if (!doc.plugins.length) delete doc.plugins;
+    if (!Object.keys(e.settings).length) doc.library = doc.library.filter(x => x !== e);
+    if (!doc.library.length) delete doc.library;
+  } else {
+    doc.mounts = doc.mounts || {};
+    if (ref.key === "_remove") {
+      if (value !== UNSET) doc.mounts[ref.bits] = null;
+      else if (doc.mounts[ref.bits] === null) delete doc.mounts[ref.bits];
+    } else {
+      let m = doc.mounts[ref.bits];
+      if (!isObj(m)) {
+        if (value === UNSET) { if (!Object.keys(doc.mounts).length) delete doc.mounts; return; }
+        m = doc.mounts[ref.bits] = {};  // a change un-removes the mount
+      }
+      const box = ref.sub ? (m[ref.sub] = isObj(m[ref.sub]) ? m[ref.sub] : {}) : m;
+      if (value === UNSET) delete box[ref.key]; else box[ref.key] = value;
+      if (ref.sub && !Object.keys(box).length) delete m[ref.sub];
+      if (!Object.keys(m).length) delete doc.mounts[ref.bits];
+    }
+    if (!Object.keys(doc.mounts).length) delete doc.mounts;
   }
+}
+// Queues sent before the Library existed name playlists. The Inky applied them on the wake
+// after they were sent; sending them again would undo mount choices, so they're dropped.
+// In an old queue a null mount meant "unassign", which now reads as "remove the mount", so the
+// whole old queue goes (a new-style queue never has playlists, plugins or playlist-name mounts).
+function dropOldStyle(doc) {
+  const mounts = Object.values(doc.mounts || {});
+  if (!doc.playlists && !doc.plugins && !mounts.some(m => m !== null && !isObj(m))) return false;
+  for (const k of Object.keys(doc)) if (k !== "note") delete doc[k];
+  return true;
 }
 const norm = v => (v === UNSET || v === undefined ? null : v);
 const same = (a, b) => JSON.stringify(norm(a)) === JSON.stringify(norm(b));
@@ -296,17 +318,23 @@ function setQuiet(ref, v) {
 function set(ref, v) { setQuiet(ref, v); render(); }
 function refs(doc) {
   const out = [];
-  for (const k of Object.keys(doc.mounts || {})) out.push({ kind: "mount", key: k });
+  for (const [bits, m] of Object.entries(doc.mounts || {})) {
+    if (m === null) { out.push({ kind: "mount", bits, key: "_remove" }); continue; }
+    if (!isObj(m)) continue;
+    for (const [k, v] of Object.entries(m)) {
+      if (k === "wake" && isObj(v)) for (const k2 of Object.keys(v)) out.push({ kind: "mount", bits, sub: "wake", key: k2 });
+      else out.push({ kind: "mount", bits, key: k });
+    }
+  }
   const d = doc.device || {};
   for (const [k, v] of Object.entries(d)) {
-    if (v && typeof v === "object" && !Array.isArray(v)) for (const k2 of Object.keys(v)) out.push({ kind: "device", sub: k, key: k2 });
+    if (isObj(v)) for (const k2 of Object.keys(v)) out.push({ kind: "device", sub: k, key: k2 });
     else out.push({ kind: "device", key: k });
   }
-  for (const p of doc.playlists || []) for (const k of Object.keys(p)) if (k !== "name") out.push({ kind: "playlist", name: p.name, key: k });
-  for (const e of doc.plugins || []) for (const k of Object.keys(e.settings || {})) out.push({ kind: "plugin", playlist: e.playlist, instance: e.instance, key: k });
+  for (const e of doc.library || []) for (const k of Object.keys(e.settings || {})) out.push({ kind: "item", name: e.name, key: k });
   return out;
 }
-const refId = r => JSON.stringify([r.kind, r.sub, r.name, r.playlist, r.instance, r.key]);
+const refId = r => JSON.stringify([r.kind, r.sub, r.name, r.bits, r.key]);
 function unsent() {
   const seen = new Map();
   for (const r of [...refs(queued), ...refs(draft)]) seen.set(refId(r), r);
@@ -319,21 +347,20 @@ function rowState(ref) {
 }
 function show(ref, v) {
   v = norm(v);
-  if (ref.kind === "mount") return v === null ? "Nothing (stays on)" : v;
+  if (ref.key === "_remove") return "Remove (stays on there)";
   const opts = OPT[ref.key];
   if (v === null) return ref.key === "ai_enhance" ? "Off" : "Not set";
   if (Array.isArray(v)) return v.length ? `${v.length} bird${v.length === 1 ? "" : "s"}` : "None";
   if (ref.key === "ai_enhance") return v === "true" ? "On" : "Off";
   if (v === true) return "On"; if (v === false) return "Off";
   if (opts) { const o = opts.find(o => o[0] === v); if (o) return o[1]; }
-  if (ref.key === "wittypi_cycle_minutes") return `${v} min`;
+  if (ref.key === "cycle_minutes") return `${v} min`;
   return v === "" ? "Empty" : String(v);
 }
 function where(ref) {
-  if (ref.kind === "mount") return "Mounts";
   if (ref.kind === "device") return "Display";
-  if (ref.kind === "playlist") return ref.name;
-  return `${ref.playlist} · ${ref.instance}`;
+  if (ref.kind === "item") return `Library · ${ref.name}`;
+  return `Mount ${mountName(ref.bits)}`;
 }
 
 // ---------- small DOM helpers ----------
@@ -355,8 +382,8 @@ function row(ref, label, control, opts = {}) {
     h("div", { class: "label" }, h("span", { id: opts.labelId, text: label }), was ? h("small", { text: was }) : null),
     h("div", { class: "control", style: opts.stack ? "justify-content:stretch" : null }, control));
 }
-function selectRow(ref, label) {
-  const id = `f${++uid}`, v = norm(value(ref));
+function selectRow(ref, label, dflt) {
+  const id = `f${++uid}`, v = norm(value(ref)) ?? dflt ?? null;
   const sel = h("select", { id, "aria-label": label, onchange: e => set(ref, e.target.value || null) });
   const opts = OPT[ref.key].slice();
   if (v !== null && !opts.some(o => o[0] === v)) opts.push([v, v]);
@@ -377,9 +404,9 @@ function switchRow(ref, label, asString, hint) {
   input.checked = asString ? v === "true" : v === true;
   return row(ref, label, h("label", { class: "switch" }, input, h("span")), { hint });
 }
-function numberRow(ref, label, min, max, unit) {
+function numberRow(ref, label, min, max, unit, dflt) {
   const input = h("input", { type: "number", class: "short", inputmode: "numeric", min, max, "aria-label": label });
-  input.value = norm(value(ref)) ?? "";
+  input.value = norm(value(ref)) ?? dflt ?? "";
   input.addEventListener("change", () => {
     const n = parseInt(input.value, 10);
     if (Number.isFinite(n) && n >= min && n <= max) set(ref, n);
@@ -387,9 +414,9 @@ function numberRow(ref, label, min, max, unit) {
   });
   return row(ref, label, [input, h("span", { class: "hint", text: unit })]);
 }
-function timeRow(ref, label) {
+function timeRow(ref, label, dflt) {
   const input = h("input", { type: "text", class: "short", inputmode: "numeric", maxlength: "5", placeholder: "HH:MM", "aria-label": label });
-  input.value = norm(value(ref)) ?? "";
+  input.value = norm(value(ref)) ?? dflt ?? "";
   input.addEventListener("change", () => {
     const v = input.value.trim().replace(/^(\d):/, "0$1:");
     if (/^([01]\d|2[0-3]):[0-5]\d$|^24:00$/.test(v)) set(ref, v);
@@ -456,24 +483,19 @@ async function loadBirds() {
   loadBirds.busy = false;
 }
 
-// ---------- tabs ----------
 // ---------- mounts ----------
-// Bits are A0A1A2, left to right; "0" means a magnet is there (as the Inky's playlist page saves them).
+// Bits are A0A1A2, left to right; "0" means a magnet is there (as the Inky's Mounts page saves them).
+const WAKE_DEFAULTS = { enabled: false, start: "06:00", end: "22:00", cycle_minutes: 60, timezone: "UTC" };
 const dotsText = bits => bits.split("").map(b => (b === "0" ? "●" : "○")).join(" ");
-const mountRef = bits => ({ kind: "mount", key: bits });
-const mountBitsList = () => [...new Set([...Object.keys((snap && snap.mounts) || {}), ...Object.keys(draft.mounts || {})])].sort();
-const mountOf = bits => norm(value(mountRef(bits)));
-const mountedNames = () => {
-  // Snapshots taken before mounts were exported only list the mounted playlist names.
-  const base = snap && !snap.mounts ? (snap.mounted_playlists || []) : [];
-  return [...new Set([...base, ...mountBitsList().map(mountOf).filter(Boolean)])];
-};
-const playlistNames = () => ((snap && snap.playlists) || []).map(p => p.name);
-function assignMount(bits, name) {
-  // A playlist can be on several mounts; each mount runs one playlist.
-  setQuiet(mountRef(bits), name || null);
-  render();
-}
+const mRef = (bits, key, sub) => ({ kind: "mount", bits, key, sub });
+const hasLibrary = () => !!(snap && snap.library);
+const snapMounts = () => (hasLibrary() && snap.mounts) || {};
+const mountBitsList = () => [...new Set([...Object.keys(snapMounts()), ...Object.keys(draft.mounts || {})])].sort();
+const mountExists = bits => bits in snapMounts() || isObj((draft.mounts || {})[bits]);
+const removing = bits => readFrom(draft, mRef(bits, "_remove")) === true;
+const mountName = bits => norm(value(mRef(bits, "name"))) || dotsText(bits);
+const itemNames = () => ((hasLibrary() && snap.library) || []).map(i => i.name);
+const mountsShowing = name => mountBitsList().filter(b => mountExists(b) && !removing(b) && norm(value(mRef(b, "shows"))) === name);
 function magnets(bits, onToggle) {
   return h("div", { class: "magnets", role: onToggle ? "group" : null, "aria-label": onToggle ? "Magnet positions" : `Magnets ${dotsText(bits)}` },
     bits.split("").map((b, i) => {
@@ -482,96 +504,107 @@ function magnets(bits, onToggle) {
       return h("button", { type: "button", class: `mag ${b === "0" ? "on" : ""}`, "aria-pressed": String(b === "0"), "aria-label": `Magnet at A${i}`, onclick: () => onToggle(i) }, h("i"), label);
     }));
 }
-let newMount = "111", newMountPlaylist = "";
-function mountWarning(name) {
-  if (!name) return "The Inky stays on and serves its web page on this mount.";
-  const n = snap && snap.playlist_plugin_counts ? snap.playlist_plugin_counts[name] : undefined;
-  if (n === 0) return "This playlist has no plugins, so the Inky would stay on.";
-  const wake = norm(value({ kind: "playlist", name, key: "wittypi_enabled" }));
-  if (wake !== true) return "Waking is off for this playlist: it draws once, then stays off.";
-  return null;
+let confirmWakeOff = null;
+function wakeRows(bits) {
+  const ref = mRef(bits, "enabled", "wake");
+  const on = (norm(value(ref)) ?? WAKE_DEFAULTS.enabled) === true;
+  const input = h("input", { type: "checkbox", role: "switch", "aria-label": "Wake on schedule", onchange: e => {
+    if (e.target.checked) { confirmWakeOff = null; set(ref, true); }
+    else { confirmWakeOff = bits; render(); } // ask first; nothing changes yet
+  } });
+  input.checked = on;
+  const rows = [row(ref, "Wake on schedule", h("label", { class: "switch" }, input, h("span")),
+    { hint: on ? null : "Off: draws once when it starts here, then stays off" })];
+  if (confirmWakeOff === bits) rows.push(h("div", { class: "row stack changed", role: "alert" },
+    h("span", { text: `On the ${mountName(bits)} mount, the Inky will draw once on its next wake, then shut down with no alarm. It stays off until you press its button or take it out of the mount.` }),
+    h("div", { style: "display:flex;gap:20px" },
+      h("button", { class: "link bad", type: "button", text: "Turn off waking", onclick: () => { confirmWakeOff = null; set(ref, false); } }),
+      h("button", { class: "link", type: "button", text: "Keep waking", onclick: () => { confirmWakeOff = null; render(); } }))));
+  if (on) rows.push(
+    numberRow(mRef(bits, "cycle_minutes", "wake"), "Wake every", 15, 1440, "min", WAKE_DEFAULTS.cycle_minutes),
+    timeRow(mRef(bits, "start", "wake"), "First wake", WAKE_DEFAULTS.start),
+    timeRow(mRef(bits, "end", "wake"), "Last wake", WAKE_DEFAULTS.end),
+    selectRow(mRef(bits, "timezone", "wake"), "Timezone", WAKE_DEFAULTS.timezone));
+  return rows;
 }
+function mountSection(bits) {
+  const title = h("div", { class: "section-title", style: "display:flex;align-items:center;gap:12px" }, h("span", { text: mountName(bits) }), magnets(bits));
+  if (removing(bits)) return h("div", { class: "section" }, title, h("div", { class: "card" }, h("div", { class: "row changed" },
+    h("div", { class: "label" }, h("span", { text: "Will be removed" }), h("small", { text: "In this mount the Inky will stay on with its web page." })),
+    h("button", { class: "link", type: "button", text: "Keep it", onclick: () => set(mRef(bits, "_remove"), UNSET) }))));
+  const names = itemNames(), shows = norm(value(mRef(bits, "shows")));
+  const sel = h("select", { "aria-label": `What mount ${mountName(bits)} shows`, onchange: e => set(mRef(bits, "shows"), e.target.value) },
+    names.map(n => h("option", { value: n, text: n })));
+  if (shows && !names.includes(shows)) sel.append(h("option", { value: shows, text: `${shows} (missing)` }));
+  sel.value = shows || "";
+  const isNew = !(bits in snapMounts());
+  const rows = [
+    textRow(mRef(bits, "name"), "Name", { placeholder: dotsText(bits) }),
+    row(mRef(bits, "shows"), "Shows", sel, { hint: shows && !names.includes(shows) ? "Not in the Library: the Inky would stay on here" : null }),
+    ...wakeRows(bits),
+    h("div", { class: "row" }, h("button", { class: "link bad", type: "button", text: isNew ? "Don't add this mount" : "Remove this mount", onclick: () => {
+      if (isNew) { delete draft.mounts[bits]; if (!Object.keys(draft.mounts).length) delete draft.mounts; render(); }
+      else set(mRef(bits, "_remove"), true);
+    } })),
+  ];
+  return h("div", { class: "section" }, title, h("div", { class: "card" }, rows),
+    isNew ? h("p", { class: "section-foot", text: "New: added on the next wake." }) : null);
+}
+let newMount = "111", newMountShows = "", newMountName = "";
 function mountsPanel() {
-  const names = playlistNames();
-  const rows = mountBitsList().map(bits => {
-    const cur = mountOf(bits);
-    const sel = h("select", { "aria-label": `Playlist for mount ${dotsText(bits)}`, onchange: e => assignMount(bits, e.target.value) },
-      h("option", { value: "", text: "Nothing" }), names.map(n => h("option", { value: n, text: n })));
-    sel.value = cur || "";
-    const st = rowState(mountRef(bits));
-    const warn = mountWarning(cur);
-    return h("div", { class: `row ${st}` },
-      h("div", { class: "label" }, magnets(bits), warn ? h("small", { text: warn }) : st === "queued" ? h("small", { text: "Queued for next wake" }) : null),
-      h("div", { class: "control" }, sel));
-  });
-  if (snap && !snap.mounts) rows.unshift(h("div", { class: "row" }, h("span", { class: "hint",
-    text: `The Inky's current magnet patterns aren't known yet (${(snap.mounted_playlists || []).join(" and ")} are on mounts). They'll show here after the next settings snapshot.` })));
-  else if (!rows.length) rows.push(h("div", { class: "row" }, h("span", { class: "hint", text: "No mounts assigned yet." })));
-
-  const taken = mountBitsList().includes(newMount) && mountOf(newMount);
-  const addSel = h("select", { "aria-label": "Playlist for the new mount", onchange: e => { newMountPlaylist = e.target.value; } },
-    h("option", { value: "", text: "Pick a playlist" }), names.map(n => h("option", { value: n, text: n })));
-  addSel.value = newMountPlaylist;
+  if (!hasLibrary()) return [section("Mounts", [h("div", { class: "row" }, h("span", { class: "hint",
+    text: "This snapshot of the Inky's settings is from before the Library. It'll show the mounts after the next snapshot." }))])];
+  const out = mountBitsList().filter(b => mountExists(b) || removing(b)).map(mountSection);
+  if (!out.length) out.push(section("Mounts", [h("div", { class: "row" }, h("span", { class: "hint", text: "No mounts yet." }))]));
+  const names = itemNames();
+  const taken = newMount !== "111" && mountExists(newMount) && !removing(newMount);
+  const addSel = h("select", { "aria-label": "What the new mount shows", onchange: e => { newMountShows = e.target.value; } },
+    h("option", { value: "", text: "Pick from the Library" }), names.map(n => h("option", { value: n, text: n })));
+  addSel.value = newMountShows;
+  const nameIn = h("input", { type: "text", class: "wide", placeholder: "Name, like Kitchen", "aria-label": "New mount name", oninput: e => { newMountName = e.target.value; } });
+  nameIn.value = newMountName;
   const add = h("div", { class: "row stack" },
     h("span", { text: "Tap where this mount has magnets" }),
     magnets(newMount, i => { newMount = newMount.split("").map((b, j) => (j === i ? (b === "0" ? "1" : "0") : b)).join(""); render(); }),
     newMount === "111" ? h("small", { class: "hint", text: "No magnets means out of the mount, so pick at least one." })
-      : taken ? h("small", { class: "hint", text: `That pattern is already the ${taken} mount; adding replaces it.` }) : null,
-    addSel,
+      : taken ? h("small", { class: "hint", text: `That's already the ${mountName(newMount)} mount.` }) : null,
+    nameIn, addSel,
     h("button", { class: "link", type: "button", text: "Add mount", onclick: () => {
       if (newMount === "111") { toast("Pick at least one magnet position.", "err"); return; }
-      if (!newMountPlaylist) { toast("Pick a playlist for the mount.", "err"); return; }
-      const bits = newMount, name = newMountPlaylist;
-      newMount = "111"; newMountPlaylist = "";
-      assignMount(bits, name);
+      if (taken) { toast(`Those magnets are already the ${mountName(newMount)} mount.`, "err"); return; }
+      if (!newMountShows) { toast("Pick what the mount shows.", "err"); return; }
+      const bits = newMount;
+      if (removing(bits)) writeTo(draft, mRef(bits, "_remove"), UNSET);
+      writeTo(draft, mRef(bits, "shows"), newMountShows);
+      if (newMountName.trim()) writeTo(draft, mRef(bits, "name"), newMountName.trim());
+      newMount = "111"; newMountShows = ""; newMountName = "";
+      render();
     } }));
-  return [
-    section("Mounts", rows, "● is a magnet, read left to right as A0, A1, A2, the same as the Inky's playlist page. A change to the mount the Inky is in takes effect on the wake that downloads it."),
-    section("Add a mount", [add]),
-  ];
+  out.push(section("Add a mount", [add], "New mounts start with waking off; turn it on above once added."));
+  out.push(h("p", { class: "section-foot", text: "● is a magnet, read left to right as A0, A1, A2, the same as the Inky's Mounts page. A change to the mount the Inky is in takes effect on the wake that downloads it." }));
+  return out;
 }
 
+// ---------- tabs ----------
 function tabsList() {
-  const mounted = snap ? mountedNames() : [];
-  const list = mounted.map(name => ({ id: "pl:" + name, title: name, kind: "playlist", name }));
+  const list = [];
+  if (hasLibrary()) {
+    // Items on a mount first, in mount order; then the rest of the Library.
+    const shown = [...new Set(mountBitsList().filter(b => mountExists(b) && !removing(b)).map(b => norm(value(mRef(b, "shows")))))];
+    const names = itemNames();
+    for (const n of [...shown.filter(n => names.includes(n)), ...names.filter(n => !shown.includes(n))])
+      list.push({ id: "item:" + n, title: n, kind: "item", name: n });
+  }
   if (snap) list.push({ id: "mounts", title: "Mounts", kind: "mounts" });
-  // Playlists not assigned to a mount never set the wake alarm, so they get no tab.
   list.push({ id: "display", title: "Display", kind: "display" });
   return list;
 }
 function tabHasChanges(t) {
   return unsent().some(r => t.kind === "display" ? r.kind === "device" : t.kind === "mounts" ? r.kind === "mount"
-    : (r.name === t.name || r.playlist === t.name));
-}
-let confirmWakeOff = null;
-function wakeSwitch(name) {
-  const ref = { kind: "playlist", name, key: "wittypi_enabled" };
-  const on = norm(value(ref)) === true;
-  const input = h("input", { type: "checkbox", role: "switch", "aria-label": "Wake on schedule", onchange: e => {
-    if (e.target.checked) { confirmWakeOff = null; set(ref, true); }
-    else { confirmWakeOff = name; render(); } // ask first; nothing changes yet
-  } });
-  input.checked = on;
-  const rows = [row(ref, "Wake on schedule", h("label", { class: "switch" }, input, h("span")),
-    { hint: on ? null : "Off: the Inky won't wake by itself on this mount" })];
-  if (confirmWakeOff === name) rows.push(h("div", { class: "row stack changed", role: "alert" },
-    h("span", { text: `On the ${name} mount, the Inky will draw once on its next wake, then shut down with no alarm. It stays off until you press its button or take it out of the mount.` }),
-    h("div", { style: "display:flex;gap:20px" },
-      h("button", { class: "link bad", type: "button", text: "Turn off waking", onclick: () => { confirmWakeOff = null; set(ref, false); } }),
-      h("button", { class: "link", type: "button", text: "Keep waking", onclick: () => { confirmWakeOff = null; render(); } }))));
-  return rows;
-}
-function wakeSection(name, foot, title = "Wake schedule") {
-  const r = k => ({ kind: "playlist", name, key: k });
-  return section(title, [
-    ...wakeSwitch(name),
-    numberRow(r("wittypi_cycle_minutes"), "Wake every", 15, 1440, "min"),
-    timeRow(r("wittypi_start_time"), "First wake"),
-    timeRow(r("wittypi_end_time"), "Last wake"),
-  ], foot);
+    : (r.kind === "item" && r.name === t.name));
 }
 function birdCamSections(inst) {
-  const r = k => ({ kind: "plugin", playlist: inst.playlist, instance: inst.instance, key: k });
+  const r = k => ({ kind: "item", name: inst.name, key: k });
   const mode = norm(value(r("filterMode"))) || "all";
   const birdRows = [];
   if (mode === "specific_photo") {
@@ -591,13 +624,13 @@ function birdCamSections(inst) {
     aiRows.push(textRow(r("ai_prompt_suffix"), "Extra prompt", { multi: true }));
   }
   return [
-    section(inst.instance, [selectRow(r("theme"), "Theme"), segRow(r("visitor_mode"), "Photo")]),
+    section(inst.name, [selectRow(r("theme"), "Theme"), segRow(r("visitor_mode"), "Photo")]),
     section("Which birds", birdRows, mode === "exclude" ? "Skipping needs the bird cam's visitor counts; if it can't get them, it shows any bird." : null),
     section("AI styling", aiRows),
   ];
 }
 function weatherSections(inst) {
-  const r = k => ({ kind: "plugin", playlist: inst.playlist, instance: inst.instance, key: k });
+  const r = k => ({ kind: "item", name: inst.name, key: k });
   // The plugin treats a missing source as OpenWeatherMap.
   const owm = (norm(value(r("weatherProvider"))) ?? "OpenWeatherMap") === "OpenWeatherMap";
   const rows = [
@@ -612,13 +645,13 @@ function weatherSections(inst) {
   } else {
     rows.push(textRow(r("customTitle"), "Title", { placeholder: "No title" }));
   }
-  return [section(inst.instance, rows,
+  return [section(inst.name, rows,
     (owm ? "OpenWeatherMap needs its API key saved on the Inky. " : "") +
     "Location isn't here: it would be public on GitHub, so change it on the Inky's own page.")];
 }
 function customSection(inst) {
-  const r = k => ({ kind: "plugin", playlist: inst.playlist, instance: inst.instance, key: k });
-  const e = (draft.plugins || []).find(e => e.playlist === inst.playlist && e.instance === inst.instance);
+  const r = k => ({ kind: "item", name: inst.name, key: k });
+  const e = (draft.library || []).find(e => e.name === inst.name);
   const rows = Object.entries((e && e.settings) || {}).map(([k, v]) => h("div", { class: `row ${rowState(r(k))}` },
     h("div", { class: "label" }, h("span", { text: k }), h("small", { text: v === null ? "Remove" : JSON.stringify(v) })),
     h("button", { class: "link", type: "button", text: "Undo", onclick: () => { writeTo(draft, r(k), UNSET); render(); } })));
@@ -628,15 +661,16 @@ function customSection(inst) {
   rows.push(h("div", { class: "row stack" }, key, val, h("div", { style: "display:flex;gap:20px" },
     h("button", { class: "link", type: "button", text: "Set it", onclick: () => add(false) }),
     h("button", { class: "link", type: "button", text: "Remove it", onclick: () => add(true) }))));
-  return section(inst.instance, rows, "This plugin has no form here yet. Use the setting's name exactly as the Inky stores it.");
+  return section(inst.name, rows, "This plugin has no form here yet. Use the setting's name exactly as the Inky stores it.");
 }
 function panelFor(t) {
   const out = [];
-  const instances = p => ((snap && snap.plugins) || []).filter(i => i.playlist === p);
-  if (t.kind === "playlist") {
-    for (const inst of instances(t.name)) out.push(...(inst.plugin_id === "bird_cam" ? birdCamSections(inst)
-      : ["weather", "weather_scenes"].includes(inst.plugin_id) ? weatherSections(inst) : [customSection(inst)]));
-    out.push(wakeSection(t.name, "Times are the Inky's local time."));
+  if (t.kind === "item") {
+    const item = snap.library.find(i => i.name === t.name);
+    const on = mountsShowing(t.name).map(mountName);
+    out.push(h("p", { class: "section-foot", text: on.length ? `Shown on ${on.join(" and ")}.` : "Not on a mount right now. Its settings are kept for when it is." }));
+    out.push(...(item.plugin_id === "bird_cam" ? birdCamSections(item)
+      : ["weather", "weather_scenes"].includes(item.plugin_id) ? weatherSections(item) : [customSection(item)]));
   } else if (t.kind === "mounts") {
     out.push(...mountsPanel());
   } else if (t.kind === "display") {
@@ -670,7 +704,7 @@ function render() {
   pendEl.replaceChildren(h("div", { class: "section-title", text: "Ready to send" }), h("div", { class: "card" }, pend.map(r => {
     const d = readFrom(draft, r);
     return h("div", { class: "row changed" },
-      h("div", { class: "label" }, h("span", {}, h("b", { text: r.kind === "mount" ? `Mount ${dotsText(r.key)}` : (LABELS[r.key] || r.key) }), ` → ${d === UNSET ? "no change" : show(r, d)}`), h("small", { text: where(r) })),
+      h("div", { class: "label" }, h("span", {}, h("b", { text: LABELS[r.key] || r.key }), ` → ${d === UNSET ? "no change" : show(r, d)}`), h("small", { text: where(r) })),
       h("button", { class: "link", type: "button", text: "Undo", onclick: () => {
         const q = readFrom(queued, r); writeTo(draft, r, q === UNSET ? UNSET : JSON.parse(JSON.stringify(q))); render();
       } }));
@@ -691,7 +725,7 @@ function render() {
 }
 function cleanDoc(doc) {
   const out = { note: doc.note || "" };
-  for (const k of ["device", "playlists", "plugins", "mounts"]) if (doc[k]) out[k] = doc[k];
+  for (const k of ["device", "library", "mounts"]) if (doc[k]) out[k] = doc[k];
   return out;
 }
 
@@ -745,6 +779,7 @@ async function load() {
     const [q, s] = await Promise.all([getQueue(), getRaw("remote/inky_snapshot.json")]);
     queueSha = q ? q.sha : null;
     try { queued = q ? JSON.parse(q.text) : {}; } catch (e) { queued = {}; toast("The queued file was broken; sending will replace it.", "err"); }
+    if (dropOldStyle(queued)) toast("The queue held changes from before the Library, which the Inky already applied. They're left out of the next send.");
     snap = s ? JSON.parse(s) : null;
     draft = JSON.parse(JSON.stringify(queued));
     if (!snap) toast("No snapshot of the Inky's settings yet, so only Display is shown.", "err");

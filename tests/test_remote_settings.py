@@ -146,6 +146,16 @@ def test_mounts_share_an_item_and_merge_wake(tmp_path):
     assert len(problems) == 4
 
 
+def test_bad_wake_values_are_refused_whole(tmp_path):
+    cfg = mount_config()
+    before = json.loads(json.dumps(cfg.config["mounts"]))
+    _run(cfg, json.dumps({"mounts": {"011": {"name": "Den", "wake": {"cycle_minutes": 5}},
+                                     "010": {"shows": "Weather", "wake": {"start": "6am"}}}}), tmp_path / "s.json")
+    assert cfg.config["mounts"] == before  # nothing from either mount, not even the name
+    problems = json.loads((tmp_path / "s.json").read_text())["problems"]
+    assert any("15 to 1440" in p for p in problems) and any("06:00" in p for p in problems)
+
+
 def test_mount_removed_and_library_settings_merged(tmp_path):
     cfg = mount_config()
     _run(cfg, json.dumps({
