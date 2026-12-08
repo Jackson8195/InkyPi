@@ -1,5 +1,5 @@
 {
-  "taken_at": "2026-11-29T23:11:27+00:00",
+  "taken_at": "2026-12-08T22:23:08+00:00",
   "device": {
     "orientation": "horizontal",
     "timezone": "America/New_York",
@@ -10,60 +10,63 @@
       "contrast": 1.5
     }
   },
-  "mounted_playlists": [
-    "BirdCam",
-    "Weather"
+  "library": [
+    {
+      "name": "WeatherAutoRun",
+      "plugin_id": "weather_scenes",
+      "settings": {
+        "units": "imperial",
+        "weatherProvider": "OpenWeatherMap",
+        "titleSelection": "custom",
+        "weatherTimeZone": "locationTimeZone",
+        "sceneTheme": "chesapeake"
+      }
+    }
   ],
   "mounts": {
-    "010": "Weather",
-    "011": "BirdCam"
-  },
-  "playlist_plugin_counts": {
-    "Default": 0,
-    "Weather": 1,
-    "Calendar": 0,
-    "BirdCam": 1
+    "010": {
+      "name": "Weather",
+      "shows": "WeatherAutoRun",
+      "wake": {
+        "enabled": true,
+        "start": "06:00",
+        "end": "21:00",
+        "cycle_minutes": 60,
+        "timezone": "US/Eastern"
+      }
+    },
+    "011": {
+      "name": "Weather",
+      "shows": "WeatherAutoRun",
+      "wake": {
+        "enabled": true,
+        "start": "06:00",
+        "end": "21:00",
+        "cycle_minutes": 60,
+        "timezone": "US/Eastern"
+      }
+    }
   },
   "playlists": [
     {
       "name": "Default",
       "end_time": "24:00",
-      "start_time": "00:00",
-      "wittypi_cycle_minutes": 60,
-      "wittypi_enabled": false,
-      "wittypi_end_time": "24:00",
-      "wittypi_start_time": "00:00",
-      "wittypi_timezone": "UTC"
+      "start_time": "00:00"
     },
     {
       "name": "Weather",
       "end_time": "24:00",
-      "start_time": "00:00",
-      "wittypi_cycle_minutes": 60,
-      "wittypi_enabled": true,
-      "wittypi_end_time": "21:00",
-      "wittypi_start_time": "06:00",
-      "wittypi_timezone": "US/Eastern"
+      "start_time": "00:00"
     },
     {
       "name": "Calendar",
       "end_time": "24:00",
-      "start_time": "00:00",
-      "wittypi_cycle_minutes": 60,
-      "wittypi_enabled": true,
-      "wittypi_end_time": "05:30",
-      "wittypi_start_time": "05:00",
-      "wittypi_timezone": "US/Eastern"
+      "start_time": "00:00"
     },
     {
       "name": "BirdCam",
       "end_time": "24:00",
-      "start_time": "00:00",
-      "wittypi_cycle_minutes": 30,
-      "wittypi_enabled": true,
-      "wittypi_end_time": "17:00",
-      "wittypi_start_time": "07:00",
-      "wittypi_timezone": "US/Eastern"
+      "start_time": "00:00"
     }
   ],
   "plugins": [
@@ -75,7 +78,8 @@
         "units": "imperial",
         "weatherProvider": "OpenWeatherMap",
         "titleSelection": "custom",
-        "weatherTimeZone": "locationTimeZone"
+        "weatherTimeZone": "locationTimeZone",
+        "sceneTheme": "chesapeake"
       }
     },
     {
