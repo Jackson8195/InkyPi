@@ -1,6 +1,7 @@
 """
-StartupManager handles startup playlist execution, mount detection, and Witty Pi scheduling.
-Encapsulates complex initialization logic for better testability and maintainability.
+StartupManager runs the battery-mode wake: read which mount the Inky is in, draw the
+Library item that mount shows, keep the Witty Pi schedule in step with the mount's
+wake settings, and power off. (Unmounted, the normal playlist refresh loop runs.)
 """
 
 import os
@@ -8,16 +9,16 @@ import logging
 import socket
 import subprocess
 import time
-from refresh_task import PlaylistRefresh
+from refresh_task import LibraryRefresh, PlaylistRefresh
 from utils.mount_detection import MountSelector, MCP23017NotAvailable
 from utils.uptime_tracker import append_runtime, get_total_runtime
 from utils.wittypi_schedule import WittyPiScheduleGenerator
 from utils.cycle_timing import CycleTimer
-from utils import remote_settings
+from utils import mount_library, remote_settings
 
 
 class StartupManager:
-    """Manages startup playlist execution and related system initialization."""
+    """Manages the mounted (battery) wake and related system initialization."""
     
     def __init__(self, device_config, refresh_task, logger=None):
         """
@@ -25,13 +26,15 @@ class StartupManager:
         
         Args:
             device_config: Configuration object containing device settings
-            refresh_task: RefreshTask instance for executing playlists
+            refresh_task: RefreshTask instance for drawing
             logger: Logger instance (defaults to module logger)
         """
         self.device_config = device_config
         self.refresh_task = refresh_task
         self.logger = logger or logging.getLogger(__name__)
         self.bypass_file = os.path.expanduser("~/.inkypi_skip_startup")
+        # Holds the wake signature the current Witty Pi schedule was generated from
+        # (before the Library it held a playlist name; the first new wake rewrites it).
         self.schedule_metadata_file = os.path.expanduser("~/.inkypi_schedule_playlist")
         self.timer = CycleTimer()
     
@@ -40,27 +43,29 @@ class StartupManager:
         if os.path.exists(self.bypass_file):
             self.logger.info("Bypass file '%s' found — skipping startup playlist.", self.bypass_file)
             WittyPiScheduleGenerator.remove_schedule()
-            self._clear_scheduled_playlist_metadata()
+            self._clear_schedule_metadata()
             return True
         return False
     
-    def detect_startup_playlist(self):
+    def detect_startup(self):
         """
-        Detect which startup playlist to run.
-        
-        First tries mount detection if enabled, then falls back to static config.
-        Returns dict with playlist_name, wait_seconds, and shutdown_after_refresh,
-        or None if no playlist should run.
+        Work out what this wake should do.
+
+        With the mount selector enabled, returns {"mount_bits", "wait_seconds",
+        "shutdown_after_refresh"} for the mount the Inky is in, or None when it is out
+        of a mount. Otherwise returns the static "startup_playlist" config (used to test
+        wake cycles out of a mount), which may name "mount_bits" to act as that mount.
         """
-        mount_selector_config = self.device_config.get_config("mount_startup_playlists", default=None)
-        
-        if mount_selector_config and mount_selector_config.get("enabled"):
-            return self._detect_via_mount(mount_selector_config)
-        else:
-            return self.device_config.get_config("startup_playlist", default=None)
-    
-    def _get_last_scheduled_playlist(self):
-        """Read which playlist the current schedule was generated for."""
+        cfg = self.device_config.get_config("mount_startup_playlists", default=None)
+        if cfg and cfg.get("enabled"):
+            return self._detect_via_mount(cfg)
+        return self.device_config.get_config("startup_playlist", default=None)
+
+    def _config(self):
+        return self.device_config.get_config()
+
+    def _get_last_schedule(self):
+        """Read the wake signature the current schedule was generated for."""
         try:
             if os.path.exists(self.schedule_metadata_file):
                 with open(self.schedule_metadata_file, 'r') as f:
@@ -69,131 +74,97 @@ class StartupManager:
             self.logger.debug(f"Failed to read schedule metadata: {e}")
         return None
     
-    def _save_scheduled_playlist(self, playlist_name):
-        """Record which playlist the schedule was generated for."""
+    def _save_schedule(self, signature):
         try:
             with open(self.schedule_metadata_file, 'w') as f:
-                f.write(playlist_name)
+                f.write(signature)
         except Exception as e:
             self.logger.warning(f"Failed to save schedule metadata: {e}")
     
-    def _clear_scheduled_playlist_metadata(self):
-        """Clear the schedule metadata when removing the schedule."""
+    def _clear_schedule_metadata(self):
         try:
             if os.path.exists(self.schedule_metadata_file):
                 os.remove(self.schedule_metadata_file)
         except Exception as e:
             self.logger.debug(f"Failed to clear schedule metadata: {e}")
-    
-    def _check_and_update_wittypi_schedule(self, current_playlist):
-        """
-        Check if Witty Pi schedule needs to be regenerated or removed.
-        
-        Args:
-            current_playlist: The playlist that is currently active (or None if no mount)
-        """
-        last_scheduled = self._get_last_scheduled_playlist()
-        current_playlist_name = current_playlist.name if current_playlist else None
-        
-        # If no current playlist, remove schedule and metadata
-        if not current_playlist:
-            if last_scheduled:
-                self.logger.info("No playlist mounted; removing Witty Pi schedule")
-                WittyPiScheduleGenerator.remove_schedule()
-                self._clear_scheduled_playlist_metadata()
-            return
-        
-        # If Witty Pi is disabled, remove schedule if it exists
-        if not current_playlist.wittypi_enabled:
-            if last_scheduled:
-                self.logger.info("Witty Pi disabled for current playlist; removing schedule")
-                WittyPiScheduleGenerator.remove_schedule()
-                self._clear_scheduled_playlist_metadata()
-            return
-        
-        # Witty Pi is enabled for current playlist
-        # Regenerate if: mount changed OR schedule doesn't exist
-        if last_scheduled != current_playlist_name:
-            self.logger.info(
-                f"Witty Pi schedule needs update (was: {last_scheduled}, now: {current_playlist_name})"
-            )
-            WittyPiScheduleGenerator.generate_for_playlist(
-                wittypi_enabled=True,
-                wittypi_start_time=current_playlist.wittypi_start_time,
-                wittypi_end_time=current_playlist.wittypi_end_time,
-                wittypi_cycle_minutes=current_playlist.wittypi_cycle_minutes,
-                wittypi_timezone=current_playlist.wittypi_timezone
-            )
-            self._save_scheduled_playlist(current_playlist_name)
-        else:
-            self.logger.info(f"Witty Pi schedule still valid for {current_playlist_name}")
-    
 
-    def _mount_mapping(self):
-        cfg = self.device_config.get_config("mount_startup_playlists", default=None) or {}
-        return dict(cfg.get("state_to_playlist") or {})
+    def _remove_schedule(self, reason):
+        self.logger.info("%s; removing Witty Pi schedule", reason)
+        WittyPiScheduleGenerator.remove_schedule()
+        self._clear_schedule_metadata()
 
-    def _detect_via_mount(self, mount_selector_config):
-        """Detect startup playlist via reed switch mount selector."""
+    def setup_wake(self, mount):
+        """
+        Keep the Witty Pi schedule in step with the mount's wake settings.
+
+        Rewrites schedule.wpi only when the settings differ from the ones it was last
+        generated from, so moving between mounts with the same schedule changes nothing.
+        """
+        wake = mount.get("wake") or {}
+        last = self._get_last_schedule()
+        if not wake.get("enabled"):
+            if last:
+                self._remove_schedule(f"Waking is off for mount '{mount.get('name')}'")
+            return
+        signature = mount_library.wake_signature(wake)
+        if last == signature:
+            self.logger.info("Witty Pi schedule still valid for mount '%s'", mount.get("name"))
+            return
+        self.logger.info("Witty Pi schedule needs update for mount '%s'", mount.get("name"))
+        WittyPiScheduleGenerator.generate_for_playlist(
+            wittypi_enabled=True,
+            wittypi_start_time=wake.get("start"),
+            wittypi_end_time=wake.get("end"),
+            wittypi_cycle_minutes=wake.get("cycle_minutes", 60),
+            wittypi_timezone=wake.get("timezone", "UTC"),
+        )
+        self._save_schedule(signature)
+
+    def _detect_via_mount(self, cfg):
+        """Read the reed switches. Returns the wake description, or None out of a mount."""
         try:
-            selector = MountSelector.from_config(mount_selector_config, logger=self.logger)
-            detection = selector.detect()
-            
+            names = {bits: m.get("name") for bits, m in mount_library.mounts(self._config()).items()}
+            detection = MountSelector.from_config(cfg, logger=self.logger, names=names).detect()
             if detection.all_open:
                 return None
-            elif detection.playlist_name:
-                return {
-                    "playlist_name": detection.playlist_name,
-                    "mount_bits": detection.state_bits,
-                    "wait_seconds": int(mount_selector_config.get("wait_seconds", 120)),
-                    "shutdown_after_refresh": True,
-                }
+            return {
+                "mount_bits": detection.state_bits,
+                "wait_seconds": int(cfg.get("wait_seconds", 120)),
+                "shutdown_after_refresh": True,
+            }
         except MCP23017NotAvailable as exc:
             self.logger.warning("Mount selector disabled: %s", exc)
         except Exception:
-            self.logger.exception("Mount selector failed; no startup playlist will run")
-        
+            self.logger.exception("Mount selector failed; nothing will be drawn")
         return None
-    
-    def setup_wittypi_schedule(self, playlist):
-        """
-        Check and update Witty Pi schedule if needed based on current mount.
-        
-        Only regenerates if the mount changed or settings differ from last boot.
-        """
-        self._check_and_update_wittypi_schedule(playlist)
-    
-    def run_playlist(self, playlist, per_plugin_timeout):
-        """Execute all plugins in a playlist."""
-        self.logger.info("Running startup playlist: %s", playlist.name)
-        
-        for entry in playlist.plugins:
-            pr = PlaylistRefresh(playlist, entry, force=True)
 
-            attempts = 0
-            while True:
-                try:
-                    self.refresh_task.manual_update(pr, timeout=per_plugin_timeout)
-                    break
-                except TimeoutError:
-                    attempts += 1
-                    if attempts == 1:
-                        self.logger.warning(
-                            "Manual update timed out for '%s'; retrying once",
-                            entry.name,
-                        )
-                        continue
-                    self.logger.error(
-                        "Manual update timed out for '%s' after retry; continuing startup sequence",
-                        entry.name,
-                    )
-                    break
-                except Exception:
-                    self.logger.exception(
-                        "Manual update failed for '%s'; continuing startup sequence",
-                        entry.name,
-                    )
-                    break
+    def _with_retry(self, action, label, timeout):
+        attempts = 0
+        while True:
+            try:
+                self.refresh_task.manual_update(action, timeout=timeout)
+                return
+            except TimeoutError:
+                attempts += 1
+                if attempts == 1:
+                    self.logger.warning("Manual update timed out for '%s'; retrying once", label)
+                    continue
+                self.logger.error("Manual update timed out for '%s' after retry; continuing startup sequence", label)
+                return
+            except Exception:
+                self.logger.exception("Manual update failed for '%s'; continuing startup sequence", label)
+                return
+
+    def draw_item(self, item, timeout):
+        """Draw one Library item."""
+        self.logger.info("Drawing '%s' (%s)", item.get("name"), item.get("plugin_id"))
+        self._with_retry(LibraryRefresh(item), item.get("name"), timeout)
+
+    def run_playlist(self, playlist, per_plugin_timeout):
+        """Execute all plugins in a playlist (only for a static startup_playlist test config)."""
+        self.logger.info("Running startup playlist: %s", playlist.name)
+        for entry in playlist.plugins:
+            self._with_retry(PlaylistRefresh(playlist, entry, force=True), entry.name, per_plugin_timeout)
     
     def wait_for_network(self, timeout=90, host="api.openweathermap.org", port=443):
         """Wait until DNS works and a TCP connection to `host` succeeds, up to `timeout` s.
@@ -235,87 +206,93 @@ class StartupManager:
         except Exception as e:
             self.logger.error(f"Unexpected error during shutdown: {e}")
     
+    def _finish(self, shutdown_after):
+        if shutdown_after:
+            self.shutdown_system()
+        else:
+            self.timer.save()
+
     def execute(self):
         """
-        Execute startup logic: detect playlist, run it, optionally shutdown.
-        
-        This is the main entry point. Handles all error cases gracefully.
+        Execute the wake: find the mount, draw what it shows, keep the Witty Pi
+        schedule right, and power off. Handles all error cases gracefully.
+
+        A mount that shows nothing (unassigned, or its Library item is missing) is
+        treated like being out of a mount: the schedule is removed and the Inky stays
+        on with its web page.
         """
         if self.should_skip_startup():
             return
 
         self.timer.mark("startup_begin")
-        startup_config = self.detect_startup_playlist()
+        startup = self.detect_startup()
         self.timer.mark("mount_detected")
 
-        if not startup_config:
-            self.logger.info("No startup playlist configured")
-            WittyPiScheduleGenerator.remove_schedule()
-            self._clear_scheduled_playlist_metadata()
+        if not startup:
+            self.logger.info("No mount detected")
+            self._remove_schedule("Out of a mount")
             return
-        
+
         try:
-            playlist_name = startup_config.get("playlist_name")
-            per_plugin_timeout = int(startup_config.get("wait_seconds", 120))
-            shutdown_after = bool(startup_config.get("shutdown_after_refresh", False))
-            
-            playlist_manager = self.device_config.get_playlist_manager()
-            playlist = playlist_manager.get_playlist(playlist_name)
-            
-            if not playlist:
-                self.logger.error("Startup playlist '%s' not found", playlist_name)
+            timeout = int(startup.get("wait_seconds", 120))
+            shutdown_after = bool(startup.get("shutdown_after_refresh", False))
+            bits = startup.get("mount_bits")
+            if not bits:
+                self._run_static_playlist(startup, timeout, shutdown_after)
                 return
-            
-            if not getattr(playlist, "plugins", None):
-                self.logger.error("Startup playlist '%s' has no plugins", playlist_name)
+
+            mount, item = mount_library.item_for_mount(self._config(), bits)
+            if not item:
+                self._remove_schedule(f"Mount {bits} has nothing to show")
                 return
-            
-            # Setup Witty Pi if enabled
-            self.setup_wittypi_schedule(playlist)
-            
+            self.setup_wake(mount)
+
             # The service no longer waits for network-online.target (so imports and
             # display setup overlap with Wi-Fi coming up); wait here instead, since
             # plugins fetch data.
             if self.wait_for_network():
                 # Settings queued on GitHub (the web UI never runs while mounted).
-                changed_playlists = remote_settings.check_and_apply(self.device_config)
-                bits = startup_config.get("mount_bits")
-                if bits:
-                    # The update may have reassigned this mount: run what is on it now.
-                    new_name = self._mount_mapping().get(bits)
-                    if new_name != playlist_name:
-                        self.logger.info("Remote settings moved this mount from '%s' to '%s'",
-                                         playlist_name, new_name)
-                        if not new_name:
-                            # Same as booting on an unassigned mount: stay on with the web UI.
-                            WittyPiScheduleGenerator.remove_schedule()
-                            self._clear_scheduled_playlist_metadata()
-                            return
-                        playlist_name = new_name
-                        playlist = playlist_manager.get_playlist(playlist_name)
-                        if not playlist or not getattr(playlist, "plugins", None):
-                            self.logger.error("Startup playlist '%s' is missing or has no plugins", playlist_name)
-                            return
-                        self.setup_wittypi_schedule(playlist)
-                if playlist.name in changed_playlists:
-                    # Its Witty Pi times may have changed; force the schedule to be rebuilt.
-                    self._clear_scheduled_playlist_metadata()
-                    self.setup_wittypi_schedule(playlist)
+                remote_settings.check_and_apply(self.device_config)
+                new_mount, new_item = mount_library.item_for_mount(self._config(), bits)
+                if not new_item:
+                    self._remove_schedule(f"Remote settings left mount {bits} with nothing to show")
+                    return
+                if new_item.get("name") != item.get("name"):
+                    self.logger.info("Remote settings switched this mount from '%s' to '%s'",
+                                     item.get("name"), new_item.get("name"))
+                mount, item = new_mount, new_item
+                # Rewrites the schedule only if the update changed this mount's wake settings.
+                self.setup_wake(mount)
             self.timer.mark("network_ready")
 
-            # Run the playlist
-            self.timer.playlist = playlist_name
+            self.timer.playlist = item.get("name")
             try:
-                self.run_playlist(playlist, per_plugin_timeout)
+                self.draw_item(item, timeout)
             except Exception:
-                self.logger.exception("Startup playlist execution failed")
+                self.logger.exception("Drawing failed")
             self.timer.mark("playlist_done")
 
-            # Shutdown if configured — always reached even if run_playlist fails
-            if shutdown_after:
-                self.shutdown_system()
-            else:
-                self.timer.save()
-        
+            # Always reached even if drawing fails
+            self._finish(shutdown_after)
+
         except Exception:
             self.logger.exception("Startup manager execution failed")
+
+    def _run_static_playlist(self, startup, timeout, shutdown_after):
+        """Static startup_playlist naming a playlist (test configs): run it once.
+        Doesn't touch the Witty Pi, which only mounts program."""
+        name = startup.get("playlist_name")
+        playlist = self.device_config.get_playlist_manager().get_playlist(name)
+        if not playlist or not getattr(playlist, "plugins", None):
+            self.logger.error("Startup playlist '%s' is missing or has no plugins", name)
+            return
+        if self.wait_for_network():
+            remote_settings.check_and_apply(self.device_config)
+        self.timer.mark("network_ready")
+        self.timer.playlist = name
+        try:
+            self.run_playlist(playlist, timeout)
+        except Exception:
+            self.logger.exception("Startup playlist execution failed")
+        self.timer.mark("playlist_done")
+        self._finish(shutdown_after)

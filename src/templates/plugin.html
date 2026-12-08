@@ -26,7 +26,8 @@
     <script>
         const pluginSettings = {{ plugin_settings | tojson if plugin_settings else {} }};
         const pluginInstanceName ='{{ plugin_instance }}';
-        const loadPluginSettings = pluginInstanceName != '';
+        let libraryItemName = {{ (library_item or '') | tojson }};
+        const loadPluginSettings = pluginInstanceName != '' || libraryItemName != '';
         const styleSettings = {{ style_settings | default(false) | tojson }};
 
         let uploadedFiles = {};
@@ -62,6 +63,12 @@
                 }
                 formData.append("refresh_settings", JSON.stringify(scheduleData));
                 clearFormOnSubmit = true
+            } else if (action == "save_library") {
+                // New item: name from the modal. Editing one: name from the box beside Save.
+                const nameInput = document.getElementById(libraryItemName ? 'libraryNameEdit' : 'libraryName');
+                formData.append("library_name", nameInput.value);
+                formData.append("library_original", libraryItemName);
+                url = '{{ url_for("mounts.save_library_item") }}';
             } else if (action == "update_instance") {
                 url = "{{ url_for('plugin.update_plugin_instance', instance_name='') }}" + pluginInstanceName,
                 method = 'PUT'
@@ -74,6 +81,15 @@
                 // Handle the response
                 if (response.ok) {
                     showResponseModal('success', `Success! ${result.message}`);
+                    if (action == "save_library") {
+                        closeModal('libraryModal');
+                        if (libraryItemName) {
+                            libraryItemName = document.getElementById('libraryNameEdit').value.trim();
+                            const u = new URL(location.href);
+                            u.searchParams.set('library', libraryItemName);
+                            history.replaceState(null, '', u);
+                        }
+                    }
                 } else {
                     showResponseModal('failure', `Error!  ${result.error}`);
                 }
@@ -114,10 +130,12 @@
     
         // Close modal if the user clicks outside the modal content
         window.onclick = function (event) {
-            const modal = document.getElementById('scheduleModal');
-            if (event.target === modal) {
-                modal.style.display = 'none';
-            }
+            ['scheduleModal', 'libraryModal'].forEach(id => {
+                const modal = document.getElementById(id);
+                if (event.target === modal) {
+                    modal.style.display = 'none';
+                }
+            });
         };
 
         function toggleCollapsible(button) {
@@ -260,6 +278,14 @@
         </div>
         <div class="separator"></div>
 
+        {% if library_item %}
+        <div class="form-group">
+            <label for="libraryNameEdit" class="form-label">Library item:</label>
+            <input type="text" id="libraryNameEdit" class="form-input" maxlength="60" value="{{ library_item }}">
+            <a href="{{ url_for('mounts.mounts_page') }}">Mounts &amp; Library</a>
+        </div>
+        {% endif %}
+
         <!-- Include plugin settings -->
         <form id = "settingsForm" class="settings-form" onsubmit="return false;">
             <div class="settings-container">
@@ -357,9 +383,14 @@
             <div class="buttons-container">
                 {% if plugin_instance %}
                     <button type="button" onclick="handleAction('update_instance')" class="action-button">Save</button>
+                    <button type="button" onclick="openModal('libraryModal')" class="action-button">Save to Library</button>
+                {% elif library_item %}
+                    <button type="button" onclick="handleAction()" class="action-button left">Update Now</button>
+                    <button type="button" onclick="handleAction('save_library')" class="action-button right">Save</button>
                 {% else %}
                     <button type="button" onclick="handleAction()" class="action-button left">Update Now</button>
-                    <button type="button" onclick="openModal('scheduleModal')" class="action-button right">Add to Playlist</button>
+                    <button type="button" onclick="openModal('scheduleModal')" class="action-button">Add to Playlist</button>
+                    <button type="button" onclick="openModal('libraryModal')" class="action-button right">Save to Library</button>
                 {% endif %}
             </div>
         </form>
@@ -367,6 +398,25 @@
 
     <!-- Success/Error Modal -->
     {% include 'response_modal.html' %}
+
+    <!-- Save to Library Modal (battery mode: mounts show Library items) -->
+    <div id="libraryModal" class="modal">
+        <div class="modal-content">
+            <span class="close-button" onclick="closeModal('libraryModal')">×</span>
+            <h2>Save to Library</h2>
+            <div class="separator"></div>
+            <form class="settings-form" onsubmit="return false;">
+                <div class="form-group">
+                    <label for="libraryName" class="form-label">Name:</label>
+                    <input type="text" id="libraryName" class="form-input" maxlength="60" placeholder="e.g. Home weather" value="{{ plugin_instance or '' }}">
+                </div>
+                <small>Saved settings stay in the Library. Pick one for a mount on the Mounts &amp; Library page.</small>
+            </form>
+            <div class="buttons-container">
+                <button type="button" onclick="handleAction('save_library')" class="action-button">Save</button>
+            </div>
+        </div>
+    </div>
 
     <!-- Schedule Configuration Modal -->
     <div id="scheduleModal" class="modal">

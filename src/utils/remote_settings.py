@@ -11,15 +11,20 @@ File format (every section is optional):
 {
   "note": "free text, ignored",
   "device":    {"plugin_cycle_interval_seconds": 1800, "image_settings": {"contrast": 1.2}},
-  "playlists": [{"name": "Bird Feeder", "wittypi_cycle_minutes": 30}],
-  "plugins":   [{"playlist": "Bird Feeder", "instance": "Bird Cam",
-                 "settings": {"ai_model": "gpt-image-2", "ai_prompt_suffix": null}}],
-  "mounts":    {"010": "Bird Feeder", "101": null}
+  "library":   [{"name": "Weather", "settings": {"sceneTheme": "chesapeake", "customTitle": null}}],
+  "mounts":    {"011": {"name": "Office", "shows": "Weather", "wake": {"cycle_minutes": 30}},
+                "101": null},
+  "playlists": [{"name": "Default", "start_time": "07:00"}],
+  "plugins":   [{"playlist": "Default", "instance": "Clock", "settings": {...}}]
 }
-"device" dicts are merged key by key. In "plugins" settings, null removes the key.
-"mounts" keys are the reed bits in A0A1A2 order, 0 = magnet present (as the playlist page
-saves them); null unassigns. Like the playlist page, a playlist sits on one mount at most.
-Mount changes take effect from the next wake, since this wake already read its mount.
+"device" dicts are merged key by key. In "library" and "plugins" settings, null removes
+the key; a "library" entry with a "plugin_id" that isn't in the Library yet is added.
+"mounts" keys are the reed bits in A0A1A2 order, 0 = magnet present; null removes the
+mount, and "wake" is merged key by key (enabled, start, end, cycle_minutes, timezone).
+Several mounts may show the same Library item. An old-style value naming a playlist
+({"011": "Weather"}) copies that playlist's plugin into the Library and shows it.
+"playlists" and "plugins" edit the upstream (unmounted) playlists.
+If an update changes the mount the Inky is in, it takes effect on that same wake.
 """
 import copy
 import hashlib
@@ -30,6 +35,11 @@ from datetime import datetime, timezone
 
 import requests
 
+try:
+    from . import mount_library
+except ImportError:  # run as a script (the snapshot CLI): src/utils is on the path
+    import mount_library
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_URL = ("https://api.github.com/repos/Jackson8195/InkyPi/contents/"
@@ -37,9 +47,9 @@ DEFAULT_URL = ("https://api.github.com/repos/Jackson8195/InkyPi/contents/"
 STATE_FILE = os.path.join(os.path.dirname(__file__), "..", "config", "remote_settings_state.json")
 
 # Managed by the app itself; changing them from a file would corrupt state.
-_PROTECTED_DEVICE_KEYS = {"playlist_config", "refresh_info"}
-PLAYLIST_FIELDS = {"start_time", "end_time", "wittypi_enabled", "wittypi_start_time",
-                   "wittypi_end_time", "wittypi_cycle_minutes", "wittypi_timezone"}
+_PROTECTED_DEVICE_KEYS = {"playlist_config", "refresh_info", "library", "mounts"}
+# Upstream playlists only; battery-mode wake times live on the mounts.
+PLAYLIST_FIELDS = {"start_time", "end_time"}
 
 
 def fetch(url, timeout=5):
@@ -79,10 +89,10 @@ def _merge(target, updates, path, changes):
 
 
 def apply(device_config, data):
-    """Apply a parsed settings file. Returns (changes, problems, changed_playlist_names)."""
-    changes, problems, changed_playlists = [], [], set()
+    """Apply a parsed settings file. Returns (changes, problems, changed_mount_bits)."""
+    changes, problems, changed_mounts = [], [], set()
     if not isinstance(data, dict):
-        return changes, ["file is not a JSON object"], changed_playlists
+        return changes, ["file is not a JSON object"], changed_mounts
 
     device = data.get("device") or {}
     for key, value in device.items():
@@ -111,7 +121,6 @@ def apply(device_config, data):
             elif getattr(playlist, field) != value:
                 changes.append(f"playlist[{playlist.name}].{field}: {getattr(playlist, field)!r} -> {value!r}")
                 setattr(playlist, field, value)
-                changed_playlists.add(playlist.name)
 
     for entry in data.get("plugins") or []:
         playlist = manager.get_playlist(entry.get("playlist"))
@@ -133,31 +142,104 @@ def apply(device_config, data):
                 changes.append(f"{label}: {instance.settings.get(key)!r} -> {value!r}")
                 instance.settings[key] = copy.deepcopy(value)
 
-    mounts = data.get("mounts") or {}
-    if mounts:
-        from utils.mount_detection import is_valid_mount_assignment  # local: the CLI runs without src/ on the path
-        cfg = device_config.config.setdefault("mount_startup_playlists", {"enabled": True})
-        mapping = cfg.setdefault("state_to_playlist", {})
-        for bits, name in mounts.items():
-            if not is_valid_mount_assignment(bits):
-                problems.append(f"mount {bits!r} is not a valid magnet pattern")
-                continue
-            if name is None:
-                if bits in mapping:
-                    changes.append(f"mount[{bits}]: {mapping[bits]!r} -> unassigned")
-                    del mapping[bits]
-                continue
-            if not manager.get_playlist(name):
-                problems.append(f"mount {bits}: playlist {name!r} not found")
-                continue
-            # A playlist can be on several mounts, so other mounts keep theirs.
-            if mapping.get(bits) != name:
-                changes.append(f"mount[{bits}]: {mapping.get(bits)!r} -> {name!r}")
-                mapping[bits] = name
+    _apply_library(device_config.config, data.get("library") or [], changes, problems)
+    _apply_mounts(device_config, data.get("mounts") or {}, changes, problems, changed_mounts)
 
     if changes:
         device_config.write_config()
-    return changes, problems, changed_playlists
+    return changes, problems, changed_mounts
+
+
+def _merge_settings(settings, updates, label, changes):
+    for key, value in updates.items():
+        if value is None:
+            if key in settings:
+                changes.append(f"{label}.{key}: removed")
+                del settings[key]
+        elif settings.get(key) != value or key not in settings:
+            changes.append(f"{label}.{key}: {settings.get(key)!r} -> {value!r}")
+            settings[key] = copy.deepcopy(value)
+
+
+def _apply_library(config, entries, changes, problems):
+    for entry in entries:
+        name = entry.get("name") if isinstance(entry, dict) else None
+        if not name:
+            problems.append("library entry without a name")
+            continue
+        item = mount_library.find_item(config, name)
+        if not item:
+            if not entry.get("plugin_id"):
+                problems.append(f"library item {name!r} not found")
+                continue
+            item = {"name": name, "plugin_id": entry["plugin_id"], "settings": {}}
+            config.setdefault("library", []).append(item)
+            changes.append(f"library[{name}]: added ({entry['plugin_id']})")
+        elif entry.get("plugin_id") not in (None, item.get("plugin_id")):
+            problems.append(f"library item {name!r} is a {item.get('plugin_id')}, not {entry['plugin_id']}")
+            continue
+        _merge_settings(item.setdefault("settings", {}), entry.get("settings") or {}, f"library[{name}]", changes)
+
+
+def _apply_mounts(device_config, updates, changes, problems, changed_mounts):
+    config = device_config.config
+    mounts = config.setdefault("mounts", {})
+    manager = device_config.get_playlist_manager()
+    for bits, value in updates.items():
+        before = len(changes)
+        if not mount_library.is_valid_bits(bits):
+            problems.append(f"mount {bits!r} is not a valid magnet pattern")
+            continue
+        if value is None:
+            if bits in mounts:
+                changes.append(f"mount[{bits}]: removed (was showing {mounts[bits].get('shows')!r})")
+                del mounts[bits]
+                changed_mounts.add(bits)
+            continue
+        if isinstance(value, str):
+            # Old-style: a playlist name. Show that playlist's plugin from the Library.
+            playlist = manager.get_playlist(value)
+            if not playlist:
+                problems.append(f"mount {bits}: playlist {value!r} not found")
+                continue
+            shows = mount_library.add_from_playlist(config, value)
+            if not shows:
+                problems.append(f"mount {bits}: playlist {value!r} has no plugins")
+                continue
+            value = {"shows": shows}
+            if bits not in mounts:
+                value["name"] = playlist.name
+                value["wake"] = mount_library.wake_from_playlist(playlist.to_dict())
+        if not isinstance(value, dict):
+            problems.append(f"mount {bits}: expected an object, a playlist name or null")
+            continue
+        shows = value.get("shows")
+        if shows is not None and not mount_library.find_item(config, shows):
+            problems.append(f"mount {bits}: library item {shows!r} not found")
+            continue
+        wake = value.get("wake") or {}
+        bad = set(wake) - {"enabled", *mount_library.WAKE_FIELDS}
+        if bad:
+            problems.append(f"mount {bits}: unknown wake fields {sorted(bad)}")
+            continue
+        mount = mounts.get(bits)
+        if mount is None:
+            if not shows:
+                problems.append(f"mount {bits}: a new mount needs \"shows\"")
+                continue
+            mount = mounts[bits] = {"name": value.get("name") or bits, "shows": shows,
+                                    "wake": {"enabled": False, "start": "06:00", "end": "22:00",
+                                             "cycle_minutes": 60, "timezone": "UTC"}}
+            changes.append(f"mount[{bits}]: added, showing {shows!r}")
+        label = f"mount[{bits}]"
+        for key in ("name", "shows"):
+            if value.get(key) is not None and mount.get(key) != value[key]:
+                changes.append(f"{label}.{key}: {mount.get(key)!r} -> {value[key]!r}")
+                mount[key] = value[key]
+        _merge_settings(mount.setdefault("wake", {}), {k: v for k, v in wake.items() if v is not None},
+                        f"{label}.wake", changes)
+        if len(changes) != before:
+            changed_mounts.add(bits)
 
 
 # Only these values are copied into the public snapshot that the Inky Remote page shows.
@@ -173,29 +255,32 @@ SNAPSHOT_PLUGIN_KEYS = {
 }
 
 
+def _public_settings(plugin_id, settings):
+    keys = SNAPSHOT_PLUGIN_KEYS.get(plugin_id, ())
+    return {k: (settings or {}).get(k) for k in keys}
+
+
 def snapshot(config):
     """Public-safe summary of a device.json dict for the Inky Remote page."""
+    config = copy.deepcopy(config)
+    mount_library.migrate(config)  # a device.json the new code hasn't loaded yet
     playlists, plugins = [], []
     for pl in (config.get("playlist_config") or {}).get("playlists", []):
         playlists.append({k: pl.get(k) for k in ["name", *sorted(PLAYLIST_FIELDS)]})
         for inst in pl.get("plugins", []):
-            keys = SNAPSHOT_PLUGIN_KEYS.get(inst.get("plugin_id"), ())
-            settings = inst.get("plugin_settings") or {}
             plugins.append({
                 "playlist": pl.get("name"), "plugin_id": inst.get("plugin_id"),
                 "instance": inst.get("name"),
-                "settings": {k: settings.get(k) for k in keys},
+                "settings": _public_settings(inst.get("plugin_id"), inst.get("plugin_settings")),
             })
-    mounts = (config.get("mount_startup_playlists") or {}).get("state_to_playlist") or {}
     return {
         "taken_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "device": {k: config.get(k) for k in SNAPSHOT_DEVICE_KEYS},
-        "mounted_playlists": sorted({v.get("playlist_name") if isinstance(v, dict) else v
-                                     for v in mounts.values()} - {None}),
-        "mounts": {bits: (v.get("playlist_name") if isinstance(v, dict) else v)
-                   for bits, v in sorted(mounts.items())},
-        "playlist_plugin_counts": {pl.get("name"): len(pl.get("plugins", []))
-                                   for pl in (config.get("playlist_config") or {}).get("playlists", [])},
+        "library": [{"name": i.get("name"), "plugin_id": i.get("plugin_id"),
+                     "settings": _public_settings(i.get("plugin_id"), i.get("settings"))}
+                    for i in mount_library.library(config)],
+        "mounts": {bits: {"name": m.get("name"), "shows": m.get("shows"), "wake": m.get("wake")}
+                   for bits, m in sorted(mount_library.mounts(config).items())},
         "playlists": playlists,
         "plugins": plugins,
     }
@@ -205,7 +290,7 @@ def check_and_apply(device_config, url=None, state_file=STATE_FILE):
     """Fetch the queued file and apply it if it differs from the last one applied.
 
     Never raises: a failure here must not stop the playlist or the shutdown.
-    Returns the set of playlist names whose fields changed (for Witty Pi rescheduling).
+    Returns the set of mount bit patterns the update changed.
     """
     url = url or device_config.get_config("remote_settings_url") or DEFAULT_URL
     try:
@@ -230,7 +315,7 @@ def check_and_apply(device_config, url=None, state_file=STATE_FILE):
         return set()
 
     try:
-        changes, problems, changed_playlists = apply(device_config, data)
+        changes, problems, changed_mounts = apply(device_config, data)
     except Exception:
         logger.exception("Remote settings: applying the file failed")
         return set()
@@ -252,7 +337,7 @@ def check_and_apply(device_config, url=None, state_file=STATE_FILE):
         })
     except OSError as e:
         logger.warning("Remote settings: could not save state: %s", e)
-    return changed_playlists
+    return changed_mounts
 
 
 if __name__ == "__main__":

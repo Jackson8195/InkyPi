@@ -31,7 +31,7 @@ class FakeConfig:
 FILE = {
     "device": {"plugin_cycle_interval_seconds": 1800, "image_settings": {"contrast": 1.2},
                "refresh_info": {}},
-    "playlists": [{"name": "Bird Feeder", "wittypi_cycle_minutes": 30}],
+    "playlists": [{"name": "Bird Feeder", "start_time": "07:00", "wittypi_cycle_minutes": 30}],
     "plugins": [{"playlist": "Bird Feeder", "instance": "Bird Cam",
                  "settings": {"ai_model": "gpt-image-2", "ai_prompt_suffix": None}},
                 {"playlist": "Nope", "instance": "Bird Cam", "settings": {}}],
@@ -45,17 +45,19 @@ def _run(cfg, text, state):
 
 def test_applies_once_then_skips_until_file_changes(tmp_path):
     cfg, state = FakeConfig(), tmp_path / "state.json"
-    assert _run(cfg, json.dumps(FILE), state) == {"Bird Feeder"}
+    assert _run(cfg, json.dumps(FILE), state) == set()  # no mount changed
 
     assert cfg.config["plugin_cycle_interval_seconds"] == 1800
     assert cfg.config["image_settings"] == {"contrast": 1.2, "saturation": 1.0}
     assert "refresh_info" not in cfg.config  # protected key ignored
     pl = cfg.playlist_manager.get_playlist("Bird Feeder")
-    assert pl.wittypi_cycle_minutes == 30
+    assert pl.start_time == "07:00"
+    assert pl.wittypi_cycle_minutes == 60  # wake times belong to mounts now
     assert pl.plugins[0].settings == {"ai_model": "gpt-image-2"}
     assert cfg.writes == 1
     saved = json.loads(state.read_text())
     assert any("Nope" in p for p in saved["problems"])
+    assert any("wittypi_cycle_minutes" in p for p in saved["problems"])
 
     # Same file again: nothing applied, even if a setting was changed locally since.
     cfg.config["plugin_cycle_interval_seconds"] = 999
@@ -100,29 +102,84 @@ def test_snapshot_keeps_only_whitelisted_values():
     text = json.dumps(snap)
     assert "private.ics" not in text and "192.168" not in text and "latitude" not in text
     assert "secret_field" not in text
-    assert snap["mounted_playlists"] == ["Bird Feeder"]
+    # Not yet migrated: the old mount -> playlist mapping is shown as a mount + Library item.
+    assert snap["mounts"]["011"]["shows"] == "Cal" and "state_to_playlist" not in text
+    assert [i["name"] for i in snap["library"]] == ["Bird Cam", "Cal"]
+    assert snap["library"][0]["settings"] == {k: ("flux-2-pro" if k == "ai_model" else None)
+                                              for k in remote_settings.SNAPSHOT_PLUGIN_KEYS["bird_cam"]}
     assert snap["plugins"][0]["settings"]["ai_model"] == "flux-2-pro"
     assert snap["plugins"][1]["settings"] == {}
 
 
-def test_mounts_assign_share_and_unassign(tmp_path):
+def mount_config():
     cfg = FakeConfig()
     cfg.playlist_manager = PlaylistManager.from_dict({"playlists": [
-        {"name": n, "start_time": "00:00", "end_time": "24:00", "plugins": []} for n in ("BirdCam", "Weather", "Calendar")]})
-    cfg.config["mount_startup_playlists"] = {"enabled": True, "state_to_playlist": {"011": "BirdCam", "101": "Weather"}}
-    _run(cfg, json.dumps({"mounts": {
-        "110": "BirdCam",      # BirdCam is now on two mounts
-        "101": None,           # unassigns Weather
-        "001": "Calendar",
-        "111": "Calendar",     # reserved for "out of the mount"
-        "010": "Nope",
+        {"name": "BirdCam", "start_time": "00:00", "end_time": "24:00", "wittypi_enabled": True,
+         "wittypi_cycle_minutes": 30, "wittypi_timezone": "America/New_York",
+         "plugins": [{"plugin_id": "bird_cam", "name": "birdcam", "refresh": {}, "plugin_settings": {"theme": "x"}}]},
+        {"name": "Empty", "start_time": "00:00", "end_time": "24:00", "plugins": []}]})
+    cfg.config["playlist_config"] = cfg.playlist_manager.to_dict()
+    cfg.config["library"] = [{"name": "Weather", "plugin_id": "weather_scenes", "settings": {"units": "imperial"}}]
+    cfg.config["mounts"] = {"011": {"name": "Office", "shows": "Weather",
+                                    "wake": {"enabled": True, "start": "06:00", "end": "22:00",
+                                             "cycle_minutes": 30, "timezone": "UTC"}}}
+    return cfg
+
+
+def test_mounts_share_an_item_and_merge_wake(tmp_path):
+    cfg = mount_config()
+    changed = _run(cfg, json.dumps({"mounts": {
+        "010": {"name": "Kitchen", "shows": "Weather"},   # second mount showing the same item
+        "011": {"wake": {"cycle_minutes": 60}},           # only the cycle changes
+        "101": {"name": "No item"},                       # new mount needs "shows"
+        "110": {"shows": "Nope"},
+        "111": {"shows": "Weather"},                      # reserved for "out of the mount"
+        "001": {"shows": "Weather", "wake": {"colour": 1}},
     }}), tmp_path / "s.json")
-    assert cfg.config["mount_startup_playlists"]["state_to_playlist"] == {"011": "BirdCam", "110": "BirdCam", "001": "Calendar"}
+    m = cfg.config["mounts"]
+    assert changed == {"010", "011"}
+    assert m["010"]["shows"] == m["011"]["shows"] == "Weather" and m["010"]["name"] == "Kitchen"
+    assert m["010"]["wake"]["enabled"] is False  # new mounts don't wake until told to
+    assert m["011"]["wake"] == {"enabled": True, "start": "06:00", "end": "22:00", "cycle_minutes": 60, "timezone": "UTC"}
+    assert set(m) == {"010", "011"}
     problems = json.loads((tmp_path / "s.json").read_text())["problems"]
-    assert any("'111'" in p for p in problems) and any("Nope" in p for p in problems)
+    assert len(problems) == 4
 
 
-def test_snapshot_lists_mount_bits():
-    snap = remote_settings.snapshot({"mount_startup_playlists": {"state_to_playlist": {"011": "BirdCam"}},
-                                     "playlist_config": {"playlists": [{"name": "BirdCam", "plugins": [{}]}]}})
-    assert snap["mounts"] == {"011": "BirdCam"} and snap["playlist_plugin_counts"] == {"BirdCam": 1}
+def test_mount_removed_and_library_settings_merged(tmp_path):
+    cfg = mount_config()
+    _run(cfg, json.dumps({
+        "library": [{"name": "Weather", "settings": {"sceneTheme": "chesapeake", "units": None}},
+                    {"name": "Clock", "plugin_id": "clock", "settings": {"face": "a"}},
+                    {"name": "Ghost", "settings": {}}],
+        "mounts": {"011": None}}), tmp_path / "s.json")
+    assert cfg.config["mounts"] == {}
+    assert cfg.config["library"][0]["settings"] == {"sceneTheme": "chesapeake"}
+    assert cfg.config["library"][1] == {"name": "Clock", "plugin_id": "clock", "settings": {"face": "a"}}
+    assert any("Ghost" in p for p in json.loads((tmp_path / "s.json").read_text())["problems"])
+
+
+def test_old_style_mount_naming_a_playlist(tmp_path):
+    cfg = mount_config()
+    _run(cfg, json.dumps({"mounts": {"010": "BirdCam", "011": "BirdCam", "101": "Empty"}}), tmp_path / "s.json")
+    m = cfg.config["mounts"]
+    assert [i["name"] for i in cfg.config["library"]] == ["Weather", "birdcam"]  # copied once
+    assert m["010"] == {"name": "BirdCam", "shows": "birdcam",
+                        "wake": {"enabled": True, "start": "00:00", "end": "24:00",
+                                 "cycle_minutes": 30, "timezone": "America/New_York"}}
+    assert m["011"]["shows"] == "birdcam" and m["011"]["name"] == "Office"  # existing mount keeps name/wake
+    assert m["011"]["wake"]["cycle_minutes"] == 30 and m["011"]["wake"]["start"] == "06:00"
+    assert "101" not in m
+
+
+def test_library_and_mounts_cant_be_overwritten_through_device(tmp_path):
+    cfg = mount_config()
+    _run(cfg, json.dumps({"device": {"mounts": {}, "library": []}}), tmp_path / "s.json")
+    assert cfg.config["mounts"] and cfg.config["library"]
+
+
+def test_snapshot_lists_library_and_mounts():
+    cfg = mount_config()
+    snap = remote_settings.snapshot(cfg.config)
+    assert snap["mounts"] == {"011": {"name": "Office", "shows": "Weather", "wake": cfg.config["mounts"]["011"]["wake"]}}
+    assert snap["library"][0]["name"] == "Weather" and snap["library"][0]["settings"]["units"] == "imperial"

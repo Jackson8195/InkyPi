@@ -1,8 +1,10 @@
 import os
 import json
 import logging
+import shutil
 from dotenv import load_dotenv
 from model import PlaylistManager, RefreshInfo
+from utils import mount_library
 
 logger = logging.getLogger(__name__)
 
@@ -49,10 +51,12 @@ class Config:
                 "refresh_type": None,
                 "plugin_id": None
             },
+            # Reed-switch hardware settings; what each mount shows is in "mounts".
             "mount_startup_playlists": {
-                "enabled": False,
-                "state_to_playlist": {}
-            }
+                "enabled": False
+            },
+            "library": [],
+            "mounts": {}
         }
 
     def __init__(self):
@@ -60,6 +64,22 @@ class Config:
         self.plugins_list = self.read_plugins_list()
         self.playlist_manager = self.load_playlist_manager()
         self.refresh_info = self.load_refresh_info()
+        self.migrate_mounts()
+
+    def migrate_mounts(self):
+        """Move old mount -> playlist assignments to the Library + mounts (once)."""
+        changes = mount_library.migrate(self.config)
+        if not changes:
+            return
+        for line in changes:
+            logger.info("Mount migration: %s", line)
+        backup = self.config_file + ".bak-before-library"
+        try:
+            if os.path.exists(self.config_file) and not os.path.exists(backup):
+                shutil.copy2(self.config_file, backup)
+        except OSError as e:
+            logger.warning(f"Could not back up {self.config_file} before migrating mounts: {e}")
+        self.write_config()
 
     @classmethod
     def _merge_defaults(cls, defaults, config):

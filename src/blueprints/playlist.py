@@ -1,7 +1,5 @@
 from flask import Blueprint, request, jsonify, current_app, render_template
 from utils.time_utils import calculate_seconds
-from utils.wittypi_schedule import WittyPiScheduleGenerator
-from utils.mount_detection import is_valid_mount_assignment
 import json
 from datetime import datetime, timedelta
 import os
@@ -11,28 +9,6 @@ from utils.app_utils import resolve_path, handle_request_files, parse_form
 
 logger = logging.getLogger(__name__)
 playlist_bp = Blueprint("playlist", __name__)
-
-
-def requested_mounts(data):
-    """Magnet patterns to assign: `mount_bits_list` (any number of mounts) or the
-    older single `mount_bits`. Invalid patterns and "111" (no mount) are dropped."""
-    bits_list = data.get("mount_bits_list")
-    if bits_list is None:
-        bits_list = [data.get("mount_bits")]
-    out = []
-    for bits in bits_list or []:
-        if is_valid_mount_assignment(bits) and bits not in out:
-            out.append(bits)
-    return out
-
-
-def mount_config(device_config):
-    cfg = device_config.get_config("mount_startup_playlists", default={}) or {}
-    if not cfg:
-        cfg = {"enabled": True}
-    cfg.setdefault("state_to_playlist", {})
-    return cfg
-
 
 @playlist_bp.route('/add_plugin', methods=['POST'])
 def add_plugin():
@@ -96,13 +72,11 @@ def playlists():
     device_config = current_app.config['DEVICE_CONFIG']
     playlist_manager = device_config.get_playlist_manager()
     refresh_info = device_config.get_refresh_info()
-    mount_selector_config = device_config.get_config("mount_startup_playlists", default={})
 
     return render_template(
         'playlist.html',
         playlist_config=playlist_manager.to_dict(),
-        refresh_info=refresh_info.to_dict(),
-        mount_selector_config=mount_selector_config
+        refresh_info=refresh_info.to_dict()
     )
 
 @playlist_bp.route('/create_playlist', methods=['POST'])
@@ -125,38 +99,12 @@ def create_playlist():
         if playlist:
             return jsonify({"error": f"Playlist with name '{playlist_name}' already exists"}), 400
 
-        # Extract Witty Pi settings
-        wittypi_enabled = data.get("wittypi_enabled", False)
-        wittypi_start_time = data.get("wittypi_start_time", start_time)
-        wittypi_end_time = data.get("wittypi_end_time", end_time)
-        wittypi_cycle_minutes = data.get("wittypi_cycle_minutes", 60)
-        wittypi_timezone = data.get("wittypi_timezone", "UTC")
-
-        result = playlist_manager.add_playlist(
-            playlist_name, start_time, end_time,
-            wittypi_enabled=wittypi_enabled,
-            wittypi_start_time=wittypi_start_time,
-            wittypi_end_time=wittypi_end_time,
-            wittypi_cycle_minutes=int(wittypi_cycle_minutes),
-            wittypi_timezone=wittypi_timezone
-        )
+        result = playlist_manager.add_playlist(playlist_name, start_time, end_time)
         if not result:
             return jsonify({"error": "Failed to create playlist"}), 500
 
-        # Optional: assign this playlist to mounts (magnet patterns on the 3 reed switches).
-        # A playlist can be on several mounts; each magnet pattern maps to one playlist.
-        mounts = requested_mounts(data)
-        if mounts:
-            cfg = mount_config(device_config)
-            for bits in mounts:
-                cfg["state_to_playlist"][bits] = playlist_name
-            device_config.update_value("mount_startup_playlists", cfg, write=True)
-
         # save changes to device config file
         device_config.write_config()
-        
-        # Generate Witty Pi schedule if enabled
-        WittyPiScheduleGenerator.generate_for_playlist(wittypi_enabled, wittypi_start_time, wittypi_end_time, wittypi_cycle_minutes, wittypi_timezone)
 
     except Exception as e:
         logger.exception("EXCEPTION CAUGHT: " + str(e))
@@ -182,41 +130,10 @@ def update_playlist(playlist_name):
     if not playlist:
         return jsonify({"error": f"Playlist '{playlist_name}' does not exist"}), 400
 
-    # Extract Witty Pi settings
-    wittypi_enabled = data.get("wittypi_enabled")
-    wittypi_start_time = data.get("wittypi_start_time")
-    wittypi_end_time = data.get("wittypi_end_time")
-    wittypi_cycle_minutes = data.get("wittypi_cycle_minutes")
-    wittypi_timezone = data.get("wittypi_timezone")
-
-    # Convert cycle minutes to int if present
-    if wittypi_cycle_minutes is not None:
-        wittypi_cycle_minutes = int(wittypi_cycle_minutes)
-
-    result = playlist_manager.update_playlist(
-        playlist_name, new_name, start_time, end_time,
-        wittypi_enabled=wittypi_enabled,
-        wittypi_start_time=wittypi_start_time,
-        wittypi_end_time=wittypi_end_time,
-        wittypi_cycle_minutes=wittypi_cycle_minutes,
-        wittypi_timezone=wittypi_timezone
-    )
+    result = playlist_manager.update_playlist(playlist_name, new_name, start_time, end_time)
     if not result:
-        return jsonify({"error": "Failed to update playlist"}), 500
-    
-    cfg = mount_config(device_config)
-    # Replace this playlist's mounts with the ones sent (under its new name).
-    for key, val in list(cfg["state_to_playlist"].items()):
-        if val == playlist_name:
-            del cfg["state_to_playlist"][key]
-    for bits in requested_mounts(data):
-        cfg["state_to_playlist"][bits] = new_name
-
-    device_config.update_value("mount_startup_playlists", cfg, write=True)
+        return jsonify({"error": "Failed to delete playlist"}), 500
     device_config.write_config()
-    
-    # Generate Witty Pi schedule if enabled
-    WittyPiScheduleGenerator.generate_for_playlist(wittypi_enabled, wittypi_start_time, wittypi_end_time, wittypi_cycle_minutes, wittypi_timezone)
 
     return jsonify({"success": True, "message": f"Updated playlist '{playlist_name}'!"})
 

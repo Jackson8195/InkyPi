@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mounts &amp; Library</title>
+    <script>
+        (function() {
+            const theme = localStorage.getItem('inkypi-theme') ||
+                         (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+            if (theme === 'dark') {
+                document.documentElement.setAttribute('data-theme', 'dark');
+            }
+        })();
+    </script>
+    <link rel="stylesheet" type="text/css" href="{{ url_for('static', filename='styles/main.css') }}">
+    <script src="{{ url_for('static', filename='scripts/dark_mode.js') }}"></script>
+    <script src="{{ url_for('static', filename='scripts/response_modal.js') }}"></script>
+    <style>
+        .section-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 18px 0 8px; }
+        .section-title h2 { margin: 0; }
+        .magnets { display: inline-flex; gap: 4px; vertical-align: middle; }
+        .magnets span { width: 12px; height: 12px; border-radius: 50%; border: 2px solid currentColor; box-sizing: border-box; }
+        .magnets span.on { background: currentColor; }
+        .mount-detail { margin: 4px 0 0; opacity: .8; font-size: .95em; }
+        .used-by { opacity: .7; font-size: .9em; }
+        .magnet-picker { display: flex; gap: 16px; flex-wrap: wrap; }
+        .magnet-picker label { display: flex; align-items: center; gap: 6px; margin: 0; }
+        .empty-note { opacity: .75; margin: 8px 0 16px; }
+    </style>
+    <script>
+        const MOUNTS = {{ mounts | tojson }};
+        const ITEMS = {{ items | tojson }};
+        const WAKE_DEFAULTS = {{ wake_defaults | tojson }};
+        const URLS = {
+            saveMount: "{{ url_for('mounts.save_mount') }}",
+            deleteMount: "{{ url_for('mounts.delete_mount') }}",
+            deleteItem: "{{ url_for('mounts.delete_library_item') }}",
+            displayItem: "{{ url_for('mounts.display_library_item') }}",
+        };
+
+        async function post(url, body, indicator) {
+            if (indicator) indicator.style.display = 'block';
+            try {
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(body)
+                });
+                const result = await response.json();
+                if (response.ok) {
+                    sessionStorage.setItem("storedMessage", JSON.stringify({type: "success", text: `Success! ${result.message}`}));
+                    location.reload();
+                } else {
+                    showResponseModal('failure', `Error! ${result.error}`);
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                showResponseModal('failure', 'Error! Could not reach the Inky.');
+            } finally {
+                if (indicator) indicator.style.display = 'none';
+            }
+        }
+
+        function displayItem(i, button) {
+            post(URLS.displayItem, {name: ITEMS[i].name}, button.closest('.plugin-item').querySelector('.loading-indicator'));
+        }
+
+        function deleteItem(i) {
+            if (!confirm(`Delete '${ITEMS[i].name}' from the Library? Its saved settings are lost.`)) return;
+            post(URLS.deleteItem, {name: ITEMS[i].name});
+        }
+
+        function populateTimes() {
+            ["wake_start", "wake_end"].forEach(id => {
+                const sel = document.getElementById(id);
+                for (let h = 0; h < 24; h++) {
+                    for (const m of [0, 15, 30, 45]) {
+                        const t = String(h).padStart(2, '0') + ":" + String(m).padStart(2, '0');
+                        sel.add(new Option(t, t));
+                    }
+                }
+                if (id === "wake_end") sel.add(new Option("24:00", "24:00"));
+            });
+        }
+
+        function setSelect(sel, value) {
+            if (value && ![...sel.options].some(o => o.value === value)) sel.add(new Option(value, value));
+            sel.value = value;
+        }
+
+        function openMountModal(i) {
+            const m = i === null ? {bits: "111", name: "", shows: ITEMS.length ? ITEMS[0].name : "", wake: WAKE_DEFAULTS} : MOUNTS[i];
+            const wake = Object.assign({}, WAKE_DEFAULTS, m.wake || {});
+            document.getElementById("mountModalTitle").textContent = i === null ? "New Mount" : "Edit Mount";
+            document.getElementById("original_bits").value = i === null ? "" : m.bits;
+            document.getElementById("mount_name").value = m.name || "";
+            ["A0", "A1", "A2"].forEach((id, k) => document.getElementById("magnet_" + id).checked = m.bits[k] === "0");
+            setSelect(document.getElementById("mount_shows"), m.shows);
+            document.getElementById("wake_enabled").checked = !!wake.enabled;
+            setSelect(document.getElementById("wake_start"), wake.start);
+            setSelect(document.getElementById("wake_end"), wake.end);
+            document.getElementById("wake_cycle").value = wake.cycle_minutes;
+            setSelect(document.getElementById("wake_timezone"), wake.timezone);
+            document.getElementById("deleteMountButton").classList.toggle("hidden", i === null);
+            updateWakeFields();
+            updateMagnetNote();
+            document.getElementById("mountModal").style.display = "block";
+        }
+
+        function closeMountModal() {
+            document.getElementById("mountModal").style.display = "none";
+        }
+
+        function updateWakeFields() {
+            document.getElementById("wake_fields").classList.toggle("hidden", !document.getElementById("wake_enabled").checked);
+        }
+
+        function pickedBits() {
+            return ["A0", "A1", "A2"].map(id => document.getElementById("magnet_" + id).checked ? "0" : "1").join("");
+        }
+
+        function updateMagnetNote() {
+            const bits = pickedBits();
+            const original = document.getElementById("original_bits").value;
+            const other = MOUNTS.find(m => m.bits === bits && m.bits !== original);
+            document.getElementById("magnet_note").textContent = bits === "111"
+                ? "Tick where this mount has magnets."
+                : (other ? `${other.name || bits} already uses these magnets.` : "");
+        }
+
+        function saveMount() {
+            post(URLS.saveMount, {
+                original_bits: document.getElementById("original_bits").value,
+                bits: pickedBits(),
+                name: document.getElementById("mount_name").value,
+                shows: document.getElementById("mount_shows").value,
+                wake: {
+                    enabled: document.getElementById("wake_enabled").checked,
+                    start: document.getElementById("wake_start").value,
+                    end: document.getElementById("wake_end").value,
+                    cycle_minutes: parseInt(document.getElementById("wake_cycle").value),
+                    timezone: document.getElementById("wake_timezone").value
+                }
+            });
+        }
+
+        function deleteMount() {
+            const bits = document.getElementById("original_bits").value;
+            if (!confirm("Remove this mount? In it, the Inky will stay on with its web page instead.")) return;
+            post(URLS.deleteMount, {bits: bits});
+        }
+
+        document.addEventListener("DOMContentLoaded", populateTimes);
+        window.addEventListener("load", function () {
+            const stored = sessionStorage.getItem("storedMessage");
+            if (stored) {
+                const {type, text} = JSON.parse(stored);
+                showResponseModal(type, text);
+                sessionStorage.removeItem("storedMessage");
+            }
+        });
+        window.onclick = function (event) {
+            if (event.target === document.getElementById('mountModal')) closeMountModal();
+        };
+    </script>
+</head>
+<body>
+    <div class="frame">
+        <button onclick="history.back()" class="back-button">← Back</button>
+        <div class="app-header">
+            <div class="header-content">
+                <div class="title-container">
+                    <img src="{{ url_for('static', filename='icons/mount.png') }}" alt="mount icon" class="app-icon">
+                    <h1 class="app-title">Mounts &amp; Library</h1>
+                </div>
+            </div>
+        </div>
+        <div class="separator"></div>
+
+        <!-- Mounts -->
+        <div class="section-title">
+            <h2>Mounts</h2>
+            <button class="header-button" onclick="openMountModal(null)" {% if not items %}disabled title="Save something to the Library first"{% endif %}>New Mount</button>
+        </div>
+        <p class="empty-note">In a mount the Inky wakes, draws what the mount shows and powers off. Out of a mount it runs your playlists and stays on.</p>
+        <div class="playlist-list">
+            {% for m in mounts %}
+            <div class="playlist-item">
+                <div class="playlist-header">
+                    <span class="playlist-title">{{ m.name or m.bits }}
+                        <span class="magnets" title="Magnets at {% for c in m.bits %}{% if c == '0' %}A{{ loop.index0 }} {% endif %}{% endfor %}">
+                            {% for c in m.bits %}<span class="{{ 'on' if c == '0' }}"></span>{% endfor %}
+                        </span>
+                    </span>
+                    <button class="edit-button" title="Edit mount" onclick="openMountModal({{ loop.index0 }})"><img src="{{ url_for('static', filename='icons/settings.png') }}" alt="edit mount" class="action-icon"></button>
+                </div>
+                <div class="mount-detail">Shows <strong>{{ m.shows }}</strong></div>
+                <div class="mount-detail">
+                    {% if m.wake and m.wake.enabled %}
+                    Wakes every {{ m.wake.cycle_minutes }} min, {{ m.wake.start }}–{{ m.wake.end }} ({{ m.wake.timezone }})
+                    {% else %}
+                    Wake schedule off: draws once when switched on, then powers off
+                    {% endif %}
+                </div>
+            </div>
+            {% else %}
+            <p class="empty-note">No mounts yet.</p>
+            {% endfor %}
+        </div>
+
+        <div class="separator"></div>
+
+        <!-- Library -->
+        <div class="section-title"><h2>Library</h2></div>
+        <p class="empty-note">Saved plugin settings. To add one, open a plugin from the home page and tap <strong>Save to Library</strong>. Items stay here when no mount shows them.</p>
+        <div class="plugin-list">
+            {% for item in items %}
+            <div class="plugin-item">
+                <div class="plugin-info">
+                    <img src="{{ url_for('plugin.image', plugin_id=item.plugin_id, filename='icon.png') }}" alt="" class="plugin-icon">
+                    <span class="plugin-instance">{{ item.name }}</span>
+                    {% if refresh_info.refresh_type == 'Mount' and refresh_info.plugin_instance == item.name %}
+                    <span class="displayed-now">Displayed Now</span>
+                    {% endif %}
+                    <div class="loading-indicator small left-align"></div>
+                </div>
+                <div class="plugin-actions">
+                    <span class="used-by">{{ item.plugin_name }}{% if item.used_by %} · on {{ item.used_by | join(', ') }}{% endif %}</span>
+                    <a href="{{ url_for('plugin.plugin_page', plugin_id=item.plugin_id, library=item.name) }}" class="edit-button" title="Edit settings">
+                        <img src="{{ url_for('static', filename='icons/edit.png') }}" alt="edit" class="action-icon">
+                    </a>
+                    <button class="edit-button" title="Display Now" onclick="displayItem({{ loop.index0 }}, this)">
+                        <img src="{{ url_for('static', filename='icons/display.png') }}" alt="display now" class="action-icon">
+                    </button>
+                    {% if item.used_by %}
+                    <button class="delete-button" title="In use by {{ item.used_by | join(', ') }}" disabled style="opacity:.35;cursor:not-allowed">
+                        <img src="{{ url_for('static', filename='icons/remove.png') }}" alt="in use" class="action-icon">
+                    </button>
+                    {% else %}
+                    <button class="delete-button" title="Delete" onclick="deleteItem({{ loop.index0 }})">
+                        <img src="{{ url_for('static', filename='icons/remove.png') }}" alt="delete" class="action-icon">
+                    </button>
+                    {% endif %}
+                </div>
+            </div>
+            {% else %}
+            <p class="empty-note">The Library is empty.</p>
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- Mount modal -->
+    <div id="mountModal" class="modal">
+        <div class="modal-content">
+            <span class="close-button" onclick="closeMountModal()">×</span>
+            <h2 id="mountModalTitle">New Mount</h2>
+            <div class="separator"></div>
+            <form class="settings-form" onsubmit="return false;">
+                <input type="hidden" id="original_bits" value="">
+                <div class="form-group">
+                    <label for="mount_name" class="form-label">Name:</label>
+                    <input type="text" id="mount_name" class="form-input" placeholder="e.g. Office" maxlength="60">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Magnets:</label>
+                    <div class="magnet-picker">
+                        <label><input type="checkbox" id="magnet_A0" onchange="updateMagnetNote()"> A0</label>
+                        <label><input type="checkbox" id="magnet_A1" onchange="updateMagnetNote()"> A1</label>
+                        <label><input type="checkbox" id="magnet_A2" onchange="updateMagnetNote()"> A2</label>
+                    </div>
+                    <small id="magnet_note"></small>
+                </div>
+                <div class="form-group">
+                    <label for="mount_shows" class="form-label">Shows:</label>
+                    <select id="mount_shows" class="form-input">
+                        {% for item in items %}<option value="{{ item.name }}">{{ item.name }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="separator"></div>
+                <div class="form-group">
+                    <label class="form-label">
+                        <input type="checkbox" id="wake_enabled" onchange="updateWakeFields()">
+                        <span>Wake on a schedule (Witty Pi)</span>
+                    </label>
+                </div>
+                <div id="wake_fields" class="hidden">
+                    <div class="form-group">
+                        <label for="wake_start" class="form-label">Wake from</label>
+                        <select id="wake_start" class="form-input time-select"></select>
+                        <span> - </span>
+                        <select id="wake_end" class="form-input time-select"></select>
+                    </div>
+                    <div class="form-group">
+                        <label for="wake_cycle" class="form-label">Every (minutes):</label>
+                        <input type="number" id="wake_cycle" class="form-input" min="15" max="1440" value="60">
+                    </div>
+                    <div class="form-group">
+                        <label for="wake_timezone" class="form-label">Timezone:</label>
+                        <select id="wake_timezone" class="form-input">
+                            {% for tz in timezones %}<option value="{{ tz }}">{{ tz }}</option>{% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <small>Changes take effect the next time the Inky starts in this mount.</small>
+            </form>
+            <div class="buttons-container">
+                <button type="button" class="action-button" onclick="saveMount()">Save</button>
+                <button type="button" class="action-button warn hidden" id="deleteMountButton" onclick="deleteMount()">Delete</button>
+            </div>
+        </div>
+    </div>
+
+    {% include 'response_modal.html' %}
+</body>
+</html>

@@ -2,6 +2,7 @@ from flask import Blueprint, request, jsonify, current_app, render_template, sen
 from plugins.plugin_registry import get_plugin_instance
 from utils.app_utils import resolve_path, handle_request_files, parse_form
 from refresh_task import ManualRefresh, PlaylistRefresh
+from utils import mount_library
 import json
 import os
 import logging
@@ -33,6 +34,15 @@ def plugin_page(plugin_id):
                 # add plugin instance settings to the template to prepopulate
                 template_params["plugin_settings"] = plugin_instance.settings
                 template_params["plugin_instance"] = plugin_instance_name
+
+            # or a Library item (battery mode's saved settings)
+            library_name = request.args.get('library')
+            if library_name and not plugin_instance_name:
+                item = mount_library.find_item(device_config.get_config(), library_name)
+                if not item or item.get("plugin_id") != plugin_id:
+                    return jsonify({"error": f"Library item '{library_name}' does not exist"}), 404
+                template_params["plugin_settings"] = item.get("settings") or {}
+                template_params["library_item"] = library_name
 
             template_params["playlists"] = playlist_manager.get_playlist_names()
         except Exception as e:

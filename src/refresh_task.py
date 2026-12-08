@@ -1,3 +1,4 @@
+import copy
 import threading
 import time
 import os
@@ -246,6 +247,28 @@ class ManualRefresh(RefreshAction):
     def get_plugin_id(self):
         """Return the plugin ID associated with this refresh."""
         return self.plugin_id
+
+class LibraryRefresh(RefreshAction):
+    """Draws a saved Library item (battery mode: what a mount shows). No playlist involved.
+
+    Attributes:
+        item (dict): {"name", "plugin_id", "settings"} from device.json "library".
+    """
+
+    def __init__(self, item: dict):
+        self.item = item
+
+    def execute(self, plugin, device_config, current_dt: datetime):
+        logger.info(f"Drawing library item. | item: '{self.item.get('name')}'")
+        return plugin.generate_image(copy.deepcopy(self.item.get("settings") or {}), device_config)
+
+    def get_refresh_info(self):
+        return {"refresh_type": "Mount", "plugin_id": self.item.get("plugin_id"),
+                "plugin_instance": self.item.get("name")}
+
+    def get_plugin_id(self):
+        return self.item.get("plugin_id")
+
 
 class PlaylistRefresh(RefreshAction):
     """Performs a refresh using a plugin instance within a playlist context.

@@ -110,7 +110,10 @@ class MountSelector:
         self.logger = logger or logging.getLogger(__name__)
 
     @classmethod
-    def from_config(cls, config: Dict, logger: Optional[logging.Logger] = None) -> "MountSelector":
+    def from_config(cls, config: Dict, logger: Optional[logging.Logger] = None,
+                    names: Optional[Dict[str, str]] = None) -> "MountSelector":
+        """`names` maps bits to a label for the log (the mount names); it defaults to the
+        legacy state_to_playlist mapping."""
         pins = config.get("pins") or [0, 1, 2]
         reader = MCP23017SwitchReader(
             pins=pins,
@@ -120,7 +123,7 @@ class MountSelector:
         )
         return cls(
             reader=reader,
-            state_to_playlist=config.get("state_to_playlist") or {},
+            state_to_playlist=names if names is not None else (config.get("state_to_playlist") or {}),
             treat_all_open_as_none=config.get("all_open_means_no_mount", True),
             logger=logger,
         )
